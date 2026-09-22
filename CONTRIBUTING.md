@@ -8,7 +8,8 @@ Follow the README's prerequisites, then `make bootstrap`.
 
 ```bash
 make lint       # Ruff, mypy (strict), ESLint, TypeScript
-make test       # pytest
+make test       # pytest (unit + contract, offline)
+make pipeline-sample   # offline PNCP pipeline, deterministic
 make web-build  # Next.js production build
 make serve && make smoke && make db-check   # end-to-end, through the gateway
 ```
@@ -26,5 +27,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and o
 - **Architecture**: follow the ADRs in `docs/adr/`. A deviation needs evidence and a new
   ADR (copy the Context / Decision / Consequences structure of an existing one).
 - **Scope**: work stage by stage; do not add components for future stages early.
-- **Data**: never commit datasets or secrets. `.env` is local only; `.env.example` holds
-  names and safe defaults.
+- **Data**: never commit datasets or secrets (`/data/` is git-ignored). `.env` is local only;
+  `.env.example` holds names and safe defaults. Test fixtures must be synthetic: no real
+  CPF or personal data.
+- **Sources**: new sources or endpoints need an entry in `DATA_SOURCES.md` and
+  `DATA_LICENSES.md`, executable contracts and fixtures. Live calls stay out of CI.

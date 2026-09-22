@@ -33,8 +33,14 @@ jobs:
         run: uv run --locked ruff format --check .
       - name: Type check (mypy)
         run: uv run --locked mypy
-      - name: Tests (pytest)
+      - name: Tests (unit + contract, offline)
         run: uv run --locked pytest
+      - name: Stage 2 sample pipeline (fixtures, offline)
+        run: make pipeline-sample
+      - name: Validate sample Parquet (checksums, ZSTD, schema, counts, provenance)
+        env:
+          DATA_ROOT: data/sample
+        run: uv run --locked procintel quality check --run-id sample
 
   frontend:
     name: Frontend (Next.js)

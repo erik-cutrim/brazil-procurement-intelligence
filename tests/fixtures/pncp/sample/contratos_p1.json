@@ -1,0 +1,75 @@
+{
+  "data": [
+    {
+      "codigoPaisFornecedor": "BRA",
+      "orgaoSubRogado": null,
+      "unidadeSubRogada": null,
+      "niFornecedorSubContratado": null,
+      "nomeFornecedorSubContratado": null,
+      "tipoPessoaSubContratada": null,
+      "numeroControlePncpCompra": "99000000000101-1-000011/2026",
+      "numeroControlePncpAta": null,
+      "anoContrato": 2026,
+      "tipoContrato": {
+        "id": 7,
+        "nome": "Empenho",
+        "descricao": "Descrição sintética do tipo Empenho",
+        "statusAtivo": true
+      },
+      "numeroContratoEmpenho": "EMP-SINT-1",
+      "dataAssinatura": "2026-09-18",
+      "dataVigenciaInicio": "2026-09-18",
+      "dataVigenciaFim": "2026-12-31",
+      "niFornecedor": "99000000000404",
+      "tipoPessoa": "PJ",
+      "orgaoEntidade": {
+        "cnpj": "99000000000101",
+        "razaoSocial": "ORGAO PUBLICO SINTETICO A",
+        "poderId": "E",
+        "esferaId": "M"
+      },
+      "categoriaProcesso": {
+        "id": 2,
+        "nome": "Compras"
+      },
+      "dataPublicacaoPncp": "2026-09-18T16:00:00",
+      "dataAtualizacao": "2026-09-18T16:00:00",
+      "sequencialContrato": 1,
+      "unidadeOrgao": {
+        "ufNome": "Distrito Federal",
+        "codigoUnidade": "90001",
+        "nomeUnidade": "UNIDADE SINTETICA 90001",
+        "ufSigla": "DF",
+        "municipioNome": "Brasília",
+        "codigoIbge": "5300108"
+      },
+      "informacaoComplementar": null,
+      "processo": "PROC-SINT",
+      "nomeRazaoSocialFornecedor": "FORNECEDOR SINTETICO LTDA",
+      "receita": false,
+      "numeroParcelas": 1,
+      "numeroRetificacao": 0,
+      "temRemanejamento": false,
+      "emendaParlamentar": null,
+      "frutoAdesao": false,
+      "objetoContrato": "Objeto sintético de contrato para testes",
+      "valorInicial": 467.50,
+      "valorParcela": 467.50,
+      "valorGlobal": 467.50,
+      "valorAcumulado": 467.50,
+      "dataAtualizacaoGlobal": "2026-09-18T16:00:00",
+      "identificadorCipi": null,
+      "urlCipi": null,
+      "numeroControlePNCP": "99000000000101-2-000001/2026",
+      "usuarioNome": "Sistema Sintético de Testes",
+      "orgaoParteEnvolvida": null,
+      "tipoParteEnvolvida": null,
+      "unidadeOrgaoParteEnvolvida": null
+    }
+  ],
+  "totalRegistros": 1,
+  "totalPaginas": 1,
+  "numeroPagina": 1,
+  "paginasRestantes": 0,
+  "empty": false
+}

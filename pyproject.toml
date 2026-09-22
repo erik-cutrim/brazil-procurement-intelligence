@@ -5,6 +5,18 @@ description = "Shared core library for Brazil Procurement Intelligence."
 requires-python = ">=3.13,<3.14"
 dependencies = []
 
+[project.optional-dependencies]
+# Batch ingestion (CLI `procintel`). Kept out of the base package so the API image stays lean.
+ingestion = [
+    "httpx2>=2.13.0",
+    "pyarrow>=25.0.1",
+    "pydantic>=2.13.5",
+    "pydantic-settings>=2.15.0",
+]
+
+[project.scripts]
+procintel = "procurement_intel.cli:main"
+
 [build-system]
 requires = ["uv_build>=0.12.17,<0.13"]
 build-backend = "uv_build"
@@ -24,9 +36,9 @@ procurement-intel-api = { workspace = true }
 
 [dependency-groups]
 dev = [
-    # Workspace member installed for local development, tests and type checking.
+    # Workspace members installed for local development, tests and type checking.
+    "procurement-intel[ingestion]",
     "procurement-intel-api",
-    "httpx2>=2.13.0",
     "mypy>=2.3.1",
     "pytest>=9.1.1",
     "ruff>=0.16.7",
@@ -45,7 +57,9 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "S105", "S106"]
+"**/tests/**" = ["S101", "S105", "S106", "PT018"]
+# Field names mirror the PNCP API (camelCase) on purpose.
+"src/procurement_intel/ingestion/pncp/contracts.py" = ["N815"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -54,6 +68,11 @@ warn_unreachable = true
 plugins = ["pydantic.mypy"]
 files = ["src", "tests", "apps/api/app", "apps/api/tests"]
 
+[[tool.mypy.overrides]]
+# pyarrow ships no type information (no py.typed); its API is treated as Any.
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
@@ -61,6 +80,8 @@ warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "apps/api/tests"]
+# Shared test helpers (tests/pncp_testkit.py) are imported as a plain module.
+pythonpath = ["tests"]
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
 xfail_strict = true
 filterwarnings = [

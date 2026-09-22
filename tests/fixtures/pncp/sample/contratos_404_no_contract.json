@@ -1,0 +1,7 @@
+{
+  "timestamp": "2026-09-22T16:04:53.957-03:00",
+  "status": "404",
+  "error": "404 NOT_FOUND",
+  "message": "Não há contrato publicado no PNCP para esta contratação.",
+  "path": "/pncp-api/v1/orgaos/99000000000101/contratos/contratacao/2026/12"
+}

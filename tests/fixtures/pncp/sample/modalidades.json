@@ -1,0 +1,29 @@
+[
+  {
+    "id": 3,
+    "nome": "Concurso",
+    "descricao": "Descrição da modalidade Concurso",
+    "dataInclusao": "1900-01-01T00:00:00",
+    "dataAtualizacao": "2026-02-24T15:29:21",
+    "statusAtivo": true,
+    "irp": false
+  },
+  {
+    "id": 6,
+    "nome": "Pregão - Eletrônico",
+    "descricao": "Descrição da modalidade Pregão - Eletrônico",
+    "dataInclusao": "1900-01-01T00:00:00",
+    "dataAtualizacao": "2026-02-24T15:29:21",
+    "statusAtivo": true,
+    "irp": false
+  },
+  {
+    "id": 8,
+    "nome": "Dispensa",
+    "descricao": "Descrição da modalidade Dispensa",
+    "dataInclusao": "1900-01-01T00:00:00",
+    "dataAtualizacao": "2026-02-24T15:29:21",
+    "statusAtivo": true,
+    "irp": false
+  }
+]

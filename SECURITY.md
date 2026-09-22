@@ -23,6 +23,18 @@ the affected component, how to reproduce it and the impact you expect.
   7 days are not resolved, container images and GitHub Actions are pinned by digest/SHA,
   and CI runs with read-only repository permissions.
 
+## Ingestion (Stage 2)
+
+- `procintel` is a local batch CLI. There is no ingestion endpoint and no network listener.
+- Only public GET requests are made to the official PNCP hosts. TLS certificates are always
+  verified, and no credentials exist or are sent. Redirects are not followed.
+- Response bodies are never logged. Logs carry the URL, status, attempt, duration and
+  error category.
+- Run IDs are validated before they become path components (no path traversal).
+- Raw, Bronze, quarantine and manifests live under `DATA_ROOT` (`/data/` is git-ignored).
+  They can contain natural-person supplier data from PNCP, so treat `DATA_ROOT` as
+  confidential. Quarantine previews redact supplier identifiers and names.
+
 ## Known limitations
 
 - The database password reaches the containers as an environment variable, which is

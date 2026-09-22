@@ -8,7 +8,7 @@ import json
 import logging
 import sys
 from datetime import UTC, datetime
-from typing import Any, override
+from typing import Any, TextIO, override
 
 # Attributes present on every LogRecord; anything else was passed via `extra=`.
 _STANDARD_RECORD_ATTRS = frozenset(
@@ -35,9 +35,9 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
-def configure_logging(level: str = "INFO") -> None:
-    """Route all log records to stdout as JSON lines at the given level."""
-    handler = logging.StreamHandler(sys.stdout)
+def configure_logging(level: str = "INFO", stream: TextIO | None = None) -> None:
+    """Route all log records to `stream` (default stdout) as JSON lines at the given level."""
+    handler = logging.StreamHandler(stream if stream is not None else sys.stdout)
     handler.setFormatter(JsonFormatter())
     root = logging.getLogger()
     root.handlers[:] = [handler]

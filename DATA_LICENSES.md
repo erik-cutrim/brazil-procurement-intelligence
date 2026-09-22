@@ -1,6 +1,6 @@
 # Data licences
 
-Two separate questions, both open in Stage 1:
+Two separate questions.
 
 ## Project code licence
 
@@ -9,12 +9,32 @@ Two separate questions, both open in Stage 1:
 
 ## Data licences and terms of use
 
-No data is ingested in Stage 1, so no data licence applies yet. Before any source is
-ingested, record here, per source:
-
-| Source | Licence / terms | URL of the terms | Redistribution allowed? | Attribution required | Checked on |
+| Source | Explicit dataset licence | Legal basis for public access | Redistribution | Attribution | Checked on |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| PNCP | **None found** | Lei 14.133/2021 art. 174 §4; open-data page (no login required) | **not explicitly defined** | cite PNCP as the source (project policy) | 2026-09-22 |
 
-Terms must be read from the publisher's official page at the time of integration; do not
-assume a licence from memory.
+### PNCP, in detail
+
+What was checked:
+- the PNCP open-data and manuals pages on gov.br;
+- Manual de Integração v2.6;
+- Manual API Consultas v1.0;
+- both production OpenAPI documents, whose `info.license` and `info.termsOfService` are
+  empty;
+- a search of dados.gov.br.
+
+What exists:
+
+- **Legal basis:** Lei nº 14.133/2021, art. 174 §4: "O PNCP adotará o formato de dados
+  abertos e observará as exigências previstas na Lei nº 12.527, de 18 de novembro de 2011"
+  (Lei de Acesso à Informação). Text read from planalto.gov.br.
+- **Open-data page:** consultations "podem ser feitas sem necessidade de cadastro ou login".
+- **gov.br footer:** "Todo o conteúdo deste site está publicado sob a licença Creative
+  Commons Atribuição-SemDerivações 3.0 Não Adaptada". This covers the **website content**.
+  It is **not** stated to apply to the data returned by the APIs, and this project does not
+  treat it as the dataset licence.
+
+What is missing: an explicit licence or terms of use for the PNCP datasets/APIs. Until one
+is found, redistribution terms are **undetermined**. Any public redistribution of PNCP data
+needs an owner decision (and, if needed, legal review) first. Whatever the outcome, the
+project keeps provenance and attributes PNCP as the source.

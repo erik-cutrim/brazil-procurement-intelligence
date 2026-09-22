@@ -1,0 +1,262 @@
+{
+  "description": "Synthetic PNCP responses for the offline sample pipeline. Key sets mirror live responses observed on 2026-09-22; all identifiers and names are fake.",
+  "sample": {
+    "date_from": "2026-09-18",
+    "date_to": "2026-09-18",
+    "page_size": 10,
+    "items_page_size": 2
+  },
+  "routes": [
+    {
+      "path": "/api/pncp/v1/modalidades",
+      "params": {
+        "statusAtivo": "true"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "modalidades.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/consulta/v1/contratacoes/publicacao",
+      "params": {
+        "dataInicial": "20260918",
+        "dataFinal": "20260918",
+        "tamanhoPagina": "10",
+        "codigoModalidadeContratacao": "3",
+        "pagina": "1"
+      },
+      "responses": [
+        {
+          "status": 204
+        }
+      ]
+    },
+    {
+      "path": "/api/consulta/v1/contratacoes/publicacao",
+      "params": {
+        "dataInicial": "20260918",
+        "dataFinal": "20260918",
+        "tamanhoPagina": "10",
+        "codigoModalidadeContratacao": "6",
+        "pagina": "1"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "publicacao_m6_p1.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/consulta/v1/contratacoes/publicacao",
+      "params": {
+        "dataInicial": "20260918",
+        "dataFinal": "20260918",
+        "tamanhoPagina": "10",
+        "codigoModalidadeContratacao": "8",
+        "pagina": "1"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "publicacao_m8_p1.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/consulta/v1/contratacoes/publicacao",
+      "params": {
+        "dataInicial": "20260918",
+        "dataFinal": "20260918",
+        "tamanhoPagina": "10",
+        "codigoModalidadeContratacao": "8",
+        "pagina": "2"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "publicacao_m8_p2.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000101/compras/2026/11/itens",
+      "params": {
+        "pagina": "1",
+        "tamanhoPagina": "2"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "itens_p1.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000101/compras/2026/11/itens/1/resultados",
+      "params": {},
+      "responses": [
+        {
+          "status": 200,
+          "body": "resultados_p1_i1.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000101/contratos/contratacao/2026/11",
+      "params": {
+        "pagina": "1",
+        "tamanhoPagina": "10"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "contratos_p1.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000101/compras/2026/12/itens",
+      "params": {
+        "pagina": "1",
+        "tamanhoPagina": "2"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "itens_p2_page1.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000101/compras/2026/12/itens",
+      "params": {
+        "pagina": "2",
+        "tamanhoPagina": "2"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "itens_empty_array.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000101/compras/2026/12/itens/2/resultados",
+      "params": {},
+      "responses": [
+        {
+          "status": 200,
+          "body": "resultados_p2_i2.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000101/contratos/contratacao/2026/12",
+      "params": {
+        "pagina": "1",
+        "tamanhoPagina": "10"
+      },
+      "responses": [
+        {
+          "status": 404,
+          "body": "contratos_404_no_contract.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000202/compras/2026/7/itens",
+      "params": {
+        "pagina": "1",
+        "tamanhoPagina": "2"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "itens_p3_page1.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000202/compras/2026/7/itens",
+      "params": {
+        "pagina": "2",
+        "tamanhoPagina": "2"
+      },
+      "responses": [
+        {
+          "status": 204
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000202/compras/2026/7/itens/2/resultados",
+      "params": {},
+      "responses": [
+        {
+          "status": 204
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000202/contratos/contratacao/2026/7",
+      "params": {
+        "pagina": "1",
+        "tamanhoPagina": "10"
+      },
+      "responses": [
+        {
+          "status": 204
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000303/compras/2026/3/itens",
+      "params": {
+        "pagina": "1",
+        "tamanhoPagina": "2"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "itens_p4.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000303/compras/2026/3/itens/1/resultados",
+      "params": {},
+      "responses": [
+        {
+          "status": 429,
+          "headers": {
+            "Retry-After": "2"
+          }
+        },
+        {
+          "status": 200,
+          "body": "resultados_p4_i1.json"
+        }
+      ]
+    },
+    {
+      "path": "/api/pncp/v1/orgaos/99000000000303/contratos/contratacao/2026/3",
+      "params": {
+        "pagina": "1",
+        "tamanhoPagina": "10"
+      },
+      "responses": [
+        {
+          "status": 500
+        },
+        {
+          "status": 200,
+          "body": "contratos_p4.json"
+        }
+      ]
+    }
+  ]
+}
