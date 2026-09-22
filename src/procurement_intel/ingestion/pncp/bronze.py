@@ -11,26 +11,34 @@ No cross-source merge and no business renaming happen here (that is Silver).
 Rebuilding a run replaces that run's files with byte-identical content.
 """
 
-import json
 import logging
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
-from procurement_intel.ingestion.files import (
-    atomic_write_bytes,
-    canonical_hash,
-    canonical_json,
-    loads_source_json,
-    sha256_file,
+from procurement_intel.ingestion.bronze_common import (
+    AMOUNT,
+    I64,
+    LOCAL_TS,
+    QUARANTINE_SCHEMA,
+    UTC_TS,
+    B,
+    D,
+    EntityOutput,
+    Origin,
+    S,
+    keep_latest,
+    quarantine_row,
+    unmodelled,
+    write_parquet,
+    write_quarantine,
 )
+from procurement_intel.ingestion.files import canonical_hash, canonical_json, loads_source_json
 from procurement_intel.ingestion.http import WallClock, utc_now
 from procurement_intel.ingestion.pncp import SOURCE
 from procurement_intel.ingestion.pncp.client import CONTRATOS, ITENS, PUBLICACAO, RESULTADOS
@@ -52,7 +60,6 @@ from procurement_intel.ingestion.pncp.contracts import (
 from procurement_intel.ingestion.raw import RawArtifact, RawStore
 from procurement_intel.ingestion.run import (
     ArtifactRef,
-    EntityCounters,
     ErrorSummary,
     ManifestStore,
     QuarantineSummary,
@@ -71,9 +78,7 @@ RESULTS = "item_results"
 CONTRACTS = "contracts"
 ENTITIES = (PROCUREMENTS, ITEMS, RESULTS, CONTRACTS)
 
-AMOUNT = pa.decimal128(38, 10)
-LOCAL_TS = pa.timestamp("us")  # PNCP local time, no offset (as published)
-UTC_TS = pa.timestamp("us", tz="UTC")
+__all__ = ["ENTITIES", "QUARANTINE_SCHEMA", "REQUIRED_PROVENANCE", "bronze_schema", "build_bronze"]
 
 PROVENANCE_COLUMNS: list[tuple[str, pa.DataType]] = [
     ("source_system", pa.string()),
@@ -126,8 +131,6 @@ def _path(dotted: str) -> Getter:
 def _cols(*specs: tuple[str, pa.DataType]) -> list[tuple[str, pa.DataType, Getter]]:
     return [(dotted.replace(".", "_"), dtype, _path(dotted)) for dotted, dtype in specs]
 
-
-S, I64, B, D = pa.string(), pa.int64(), pa.bool_(), pa.date32()
 
 SOURCE_COLUMNS: dict[str, list[tuple[str, pa.DataType, Getter]]] = {
     PROCUREMENTS: _cols(
@@ -259,38 +262,12 @@ def bronze_schema(entity: str) -> pa.Schema:
     return pa.schema([pa.field(name, dtype) for name, dtype in columns])
 
 
-QUARANTINE_SCHEMA = pa.schema(
-    [
-        pa.field("entity", pa.string()),
-        pa.field("source_key", pa.string()),
-        pa.field("parent_source_key", pa.string()),
-        pa.field("rule", pa.string()),
-        pa.field("field", pa.string()),
-        pa.field("value_preview", pa.string()),
-        pa.field("message", pa.string()),
-        pa.field("violation_count", pa.int64()),
-        pa.field("violations_json", pa.string()),
-        pa.field("run_id", pa.string()),
-        pa.field("raw_artifact", pa.string()),
-        pa.field("raw_sha256", pa.string()),
-        pa.field("fetched_at", UTC_TS),
-    ]
-)
-
-
-@dataclass
-class _EntityOutput:
-    rows: dict[str, dict[str, Any]] = field(default_factory=dict)
-    counters: EntityCounters = field(default_factory=EntityCounters)
-    drift: Counter[str] = field(default_factory=Counter)
-
-
 class _Builder:
     def __init__(self, run_id: str, in_scope: set[str] | None = None) -> None:
         self.run_id = run_id
         # For --limit runs: the procurements that were actually enriched (None = all).
         self.in_scope = in_scope
-        self.outputs = {entity: _EntityOutput() for entity in ENTITIES}
+        self.outputs = {entity: EntityOutput() for entity in ENTITIES}
         self.quarantine: list[dict[str, Any]] = []
         self.envelope_drift: Counter[str] = Counter()
         self.months: dict[str, str] = {}  # procurement control number -> YYYY-MM
@@ -304,25 +281,15 @@ class _Builder:
         source_key: str | None,
         parent_key: str | None,
     ) -> None:
-        first = violations[0]
         self.quarantine.append(
-            {
-                "entity": entity,
-                "source_key": source_key,
-                "parent_source_key": parent_key,
-                "rule": first.rule,
-                "field": first.field,
-                "value_preview": first.value_preview,
-                "message": first.message,
-                "violation_count": len(violations),
-                "violations_json": json.dumps(
-                    [v.__dict__ for v in violations], ensure_ascii=False, sort_keys=True
-                ),
-                "run_id": self.run_id,
-                "raw_artifact": artifact.body_path,
-                "raw_sha256": artifact.sha256,
-                "fetched_at": artifact.fetched_at,
-            }
+            quarantine_row(
+                entity,
+                Origin(artifact.body_path, artifact.sha256, artifact.fetched_at),
+                violations,
+                run_id=self.run_id,
+                source_key=source_key,
+                parent_key=parent_key,
+            )
         )
         self.outputs[entity].counters.rows_quarantined += 1
 
@@ -343,7 +310,7 @@ class _Builder:
         output = self.outputs[entity]
         output.drift.update(record.unknown_fields())
         row = {name: getter(record) for name, _, getter in SOURCE_COLUMNS[entity]}
-        extra = _unmodelled(record)
+        extra = unmodelled(record)
         row.update(
             source_system=SOURCE,
             source_key=source_key,
@@ -361,17 +328,7 @@ class _Builder:
             record_hash=canonical_hash(raw),
             source_extra_json=canonical_json(extra) if extra else None,
         )
-        previous = output.rows.get(source_key)
-        if previous is not None:
-            # The same record seen twice in one run (e.g. listing pages shifting while paging):
-            # keep the latest fetch, deterministically.
-            output.counters.duplicates_dropped += 1
-            if (previous["fetched_at"], previous["record_hash"]) >= (
-                row["fetched_at"],
-                row["record_hash"],
-            ):
-                return
-        output.rows[source_key] = row
+        keep_latest(output, source_key, row)
 
     def _records(
         self, entity: str, artifact: RawArtifact, raw_records: Iterable[Any]
@@ -530,16 +487,6 @@ def _context_violations(record: ItemResult, control: str, numero: int) -> list[V
     return violations
 
 
-def _unmodelled(record: SourceModel, prefix: str = "") -> dict[str, Any]:
-    """Source fields not mapped to typed columns, keyed by dotted path, with raw values."""
-    extra = {f"{prefix}{name}": value for name, value in (record.model_extra or {}).items()}
-    for name in type(record).model_fields:
-        value = getattr(record, name)
-        if isinstance(value, SourceModel):
-            extra.update(_unmodelled(value, f"{prefix}{name}."))
-    return extra
-
-
 def _is_empty_answer(artifact: RawArtifact) -> bool:
     """A normal "no records" answer (not a failure). Mirrors the ingestion rules exactly:
     204 for every family; 404 only on page 1 of a procurement's contracts (observed PNCP
@@ -559,14 +506,6 @@ _ENTITY_BY_FAMILY = {
     RESULTADOS: RESULTS,
     CONTRATOS: CONTRACTS,
 }
-
-
-def _write_parquet(path: Path, table: pa.Table) -> str:
-    """Write ZSTD Parquet atomically; returns the file's SHA-256."""
-    sink = pa.BufferOutputStream()
-    pq.write_table(table, sink, compression="zstd", use_dictionary=True, write_statistics=True)
-    atomic_write_bytes(path, sink.getvalue().to_pybytes())
-    return sha256_file(path)
 
 
 def bronze_dir(data_root: Path) -> Path:
@@ -703,24 +642,11 @@ def _write_outputs(data_root: Path, run_id: str, builder: _Builder) -> list[Arti
             refs.append(
                 ArtifactRef(
                     path=path.relative_to(data_root).as_posix(),
-                    sha256=_write_parquet(path, table),
+                    sha256=write_parquet(path, table),
                     rows=table.num_rows,
                     entity=entity,
                 )
             )
 
-    rows = sorted(
-        builder.quarantine,
-        key=lambda r: (r["entity"], r["raw_artifact"], r["source_key"] or "", r["violations_json"]),
-    )
-    q_path = quarantine_path(data_root, run_id)
-    q_table = pa.Table.from_pylist(rows, schema=QUARANTINE_SCHEMA)
-    refs.append(
-        ArtifactRef(
-            path=q_path.relative_to(data_root).as_posix(),
-            sha256=_write_parquet(q_path, q_table),
-            rows=q_table.num_rows,
-            entity="quarantine",
-        )
-    )
+    refs.append(write_quarantine(data_root, quarantine_path(data_root, run_id), builder.quarantine))
     return refs

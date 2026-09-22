@@ -1,0 +1,23 @@
+{
+  "resultado": [
+    {
+      "codigoItem": 150000,
+      "codigoGrupo": 75,
+      "nomeGrupo": "MATERIAL DE ESCRITORIO SINTETICO",
+      "codigoClasse": 7510,
+      "nomeClasse": "ARTIGOS DE ESCRITORIO SINTETICOS",
+      "codigoPdm": 99001,
+      "nomePdm": "PAPEL SINTETICO",
+      "descricaoItem": "PAPEL A4, GRAMATURA 75 G/M2, COR BRANCA (SINTETICO)",
+      "statusItem": true,
+      "itemSustentavel": false,
+      "codigo_ncm": "48025610",
+      "descricao_ncm": null,
+      "aplica_margem_preferencia": false,
+      "dataHoraAtualizacao": "2021-10-16T09:43:08.030221"
+    }
+  ],
+  "totalRegistros": 2,
+  "totalPaginas": 2,
+  "paginasRestantes": 1
+}

@@ -1,9 +1,25 @@
-"""`procintel`: batch CLI for ingestion and data checks (local use only; not a network service).
+"""`procintel`: batch CLI for ingestion, Silver and data checks (local use only; no service).
 
-    procintel ingest pncp  (--from D --to D | --incremental [--from D] [--to D]) [options]
-    procintel bronze pncp  --run-id ID
-    procintel quality check --run-id ID
-    procintel pipeline sample [--fixtures-dir DIR] [--data-root DIR]
+Sources (Raw, then Bronze):
+    procintel ingest pncp            (--from D --to D | --incremental [--from D] [--to D]) [...]
+    procintel ingest compras         (--from D --to D | --incremental [--from D] [--to D]) [...]
+        Lei 14.133 procurements by publication day (API); only this stream has a watermark.
+    procintel ingest compras-legacy  --from D --to D [--limit N]
+        Bounded federal legacy slice (Lei 8.666 licitações and their items). Range only.
+    procintel ingest compras-catalog --kind material|service [--code N ...] [--max-pages N]
+        CATMAT/CATSER snapshot: all pages, or a partial snapshot (codes or a page cap).
+    procintel import compras-csv     --dataset contratacoes|itens|resultados --file PATH
+        Backfill from one official CSV file already downloaded; never moves a watermark.
+    procintel bronze pncp|compras    --run-id ID
+    procintel quality check          --run-id ID [--source pncp|comprasgov]
+
+Silver (local Spark, batch):
+    procintel silver build   (--input SOURCE:RUN_ID ... | --all-eligible) [--run-id ID]
+    procintel silver quality --run-id ID
+    procintel silver spark-check
+
+End to end, offline:
+    procintel pipeline sample [--data-root DIR]
 
 Structured logs go to stderr; a JSON summary goes to stdout. Exit code 0 = success,
 1 = the run or a check failed, 2 = invalid arguments.
@@ -14,7 +30,7 @@ import asyncio
 import json
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -38,8 +54,31 @@ def _positive(value: str) -> int:
     return number
 
 
+def _window_options(parser: argparse.ArgumentParser, *, incremental: bool) -> None:
+    parser.add_argument("--run-id", help="resume or name a run (default: generated)")
+    parser.add_argument("--from", dest="date_from", type=_date, help="first publication date")
+    parser.add_argument("--to", dest="date_to", type=_date, help="last publication date")
+    if incremental:
+        parser.add_argument(
+            "--incremental",
+            action="store_true",
+            help="start after the watermark (minus overlap); --from only to bootstrap",
+        )
+    parser.add_argument("--limit", type=_positive, help="stop after N procurements (partial run)")
+    parser.add_argument(
+        "--max-requests",
+        type=_positive,
+        help="fail the run instead of sending more than N HTTP requests (safety budget)",
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="procintel", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        prog="procintel",
+        description=(__doc__ or "").split("\n\n")[0],
+        epilog=(__doc__ or "").split("\n\n", 1)[1],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"]
     )
@@ -48,15 +87,7 @@ def _parser() -> argparse.ArgumentParser:
     ingest = commands.add_parser("ingest", help="fetch a source into Raw")
     ingest_sources = ingest.add_subparsers(dest="source", required=True)
     pncp = ingest_sources.add_parser("pncp", help="PNCP procurements, items, results, contracts")
-    pncp.add_argument("--run-id", help="resume or name a run (default: generated)")
-    pncp.add_argument("--from", dest="date_from", type=_date, help="first publication date")
-    pncp.add_argument("--to", dest="date_to", type=_date, help="last publication date")
-    pncp.add_argument(
-        "--incremental",
-        action="store_true",
-        help="start after the watermark (minus overlap); --from only to bootstrap",
-    )
-    pncp.add_argument("--limit", type=_positive, help="stop after N procurements (partial run)")
+    _window_options(pncp, incremental=True)
     pncp.add_argument(
         "--modalidade",
         type=int,
@@ -64,27 +95,116 @@ def _parser() -> argparse.ArgumentParser:
         dest="modalidades",
         help="restrict to an active modalidade code from the PNCP domain table (repeatable)",
     )
-    pncp.add_argument(
+    compras = ingest_sources.add_parser(
+        "compras",
+        help="Compras.gov.br Lei 14.133 procurements, items and results (API, incremental)",
+        description=(
+            "Discovery by Compras.gov.br modalidade (Manual v2.0 §10.1) x publication day; "
+            "items and results through the _Id endpoints of each idCompra. --incremental "
+            "reads from the watermark (minus overlap) up to today minus the observed "
+            "publication lag, and moves the watermark only up to the newest day with records."
+        ),
+    )
+    _window_options(compras, incremental=True)
+    compras.add_argument(
+        "--modalidade",
+        type=int,
+        action="append",
+        dest="modalidades",
+        help="restrict to a Compras.gov.br modalidade code (repeatable; partial run)",
+    )
+    legacy = ingest_sources.add_parser(
+        "compras-legacy",
+        help="bounded federal legacy slice: licitações (pertence14133=false) and their items",
+    )
+    _window_options(legacy, incremental=False)
+    catalog = ingest_sources.add_parser(
+        "compras-catalog",
+        help="CATMAT/CATSER item catalogue snapshot (versioned; never part of a procurement run)",
+    )
+    catalog.add_argument("--run-id", help="name the snapshot run (default: generated)")
+    catalog.add_argument("--kind", required=True, choices=["material", "service"])
+    catalog.add_argument(
+        "--code",
+        type=_positive,
+        action="append",
+        dest="codes",
+        help="only this catalogue code (repeatable; partial snapshot)",
+    )
+    catalog.add_argument("--max-pages", type=_positive, help="stop after N pages (partial)")
+    catalog.add_argument(
         "--max-requests",
         type=_positive,
         help="fail the run instead of sending more than N HTTP requests (safety budget)",
     )
 
+    importer = commands.add_parser("import", help="import an official file into Raw")
+    import_sources = importer.add_subparsers(dest="source", required=True)
+    csv_import = import_sources.add_parser(
+        "compras-csv",
+        help="one official Compras.gov.br CSV file (backfill path)",
+        description=(
+            "Imports one file already downloaded from the official repository "
+            "(https://repositorio.dados.gov.br/seges/comprasgov/). The file is copied into "
+            "Raw with its SHA-256; its header must match the official dataset. No download, "
+            "no crawling, no watermark."
+        ),
+    )
+    csv_import.add_argument("--run-id", help="name the import run (default: generated)")
+    csv_import.add_argument(
+        "--dataset", required=True, choices=["contratacoes", "itens", "resultados"]
+    )
+    csv_import.add_argument("--file", type=Path, required=True, help="local CSV file")
+    csv_import.add_argument(
+        "--source-url", help="official URL the file was downloaded from (recorded as origin)"
+    )
+
     bronze = commands.add_parser("bronze", help="build Bronze Parquet from a run's Raw")
     bronze_sources = bronze.add_subparsers(dest="source", required=True)
-    bronze_pncp = bronze_sources.add_parser("pncp")
-    bronze_pncp.add_argument("--run-id", required=True)
+    bronze_sources.add_parser("pncp").add_argument("--run-id", required=True)
+    bronze_sources.add_parser("compras").add_argument("--run-id", required=True)
 
     quality = commands.add_parser("quality", help="data checks")
     quality_commands = quality.add_subparsers(dest="action", required=True)
     check = quality_commands.add_parser("check", help="check one run's Raw, Bronze and quarantine")
     check.add_argument("--run-id", required=True)
-    check.add_argument("--source", default="pncp", choices=["pncp"])
+    check.add_argument("--source", default="pncp", choices=["pncp", "comprasgov"])
+
+    silver = commands.add_parser("silver", help="canonical Silver (local Spark, batch)")
+    silver_commands = silver.add_subparsers(dest="action", required=True)
+    build = silver_commands.add_parser(
+        "build",
+        help="integrate eligible Bronze runs into a Silver run (promoted only if gates pass)",
+    )
+    build.add_argument("--run-id", help="name the Silver run (default: generated)")
+    inputs = build.add_mutually_exclusive_group(required=True)
+    inputs.add_argument(
+        "--input",
+        action="append",
+        dest="inputs",
+        metavar="SOURCE:RUN_ID",
+        help="an input run, e.g. pncp:pncp-2026... or comprasgov:... (repeatable)",
+    )
+    inputs.add_argument(
+        "--all-eligible",
+        action="store_true",
+        help="every succeeded, checked, full-scope run on disk",
+    )
+    silver_quality = silver_commands.add_parser("quality", help="show a Silver run's gates")
+    silver_quality.add_argument("--run-id", required=True)
+    silver_commands.add_parser("spark-check", help="start local Spark once and report versions")
 
     pipeline = commands.add_parser("pipeline", help="end-to-end pipelines")
     pipeline_commands = pipeline.add_subparsers(dest="name", required=True)
-    sample = pipeline_commands.add_parser("sample", help="offline PNCP sample from fixtures")
-    sample.add_argument("--fixtures-dir", type=Path, default=Path("tests/fixtures/pncp/sample"))
+    sample = pipeline_commands.add_parser(
+        "sample",
+        help="offline pipeline from synthetic fixtures: PNCP + Compras.gov.br -> Silver",
+    )
+    sample.add_argument("--pncp-fixtures", type=Path, default=Path("tests/fixtures/pncp/sample"))
+    sample.add_argument(
+        "--compras-fixtures", type=Path, default=Path("tests/fixtures/comprasgov/sample")
+    )
+    sample.add_argument("--compras-csv", type=Path, default=Path("tests/fixtures/comprasgov/csv"))
     sample.add_argument("--data-root", type=Path, default=Path("data/sample"))
     return parser
 
@@ -93,63 +213,58 @@ def _emit(payload: dict[str, Any]) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, default=str))  # noqa: T201
 
 
-def _ingest_pncp(args: argparse.Namespace) -> int:
-    from procurement_intel.ingestion.config import IngestionSettings
-    from procurement_intel.ingestion.http import utc_now
-    from procurement_intel.ingestion.pncp import SOURCE
-    from procurement_intel.ingestion.pncp.pipeline import (
-        IngestRequest,
-        incremental_range,
-        run_ingest,
-        source_today,
-        validate_range,
-    )
-    from procurement_intel.ingestion.run import RunMode, new_run_id
+def _window(
+    args: argparse.Namespace,
+    *,
+    source: str,
+    overlap_days: int,
+    lag_days: int,
+    today: date,
+    data_root: Path,
+) -> tuple[Any, date, date] | None:
+    """(mode, from, to) for a range or incremental run; None when already up to date."""
+    from procurement_intel.ingestion.engine import incremental_range, validate_range
+    from procurement_intel.ingestion.run import RunMode
     from procurement_intel.ingestion.state import StateStore
 
-    settings = IngestionSettings()
-    today = source_today()
-    if args.incremental:
+    if getattr(args, "incremental", False):
         if args.limit is not None or args.modalidades:
             raise ValueError("--incremental cannot be combined with --limit or --modalidade")
-        watermark = StateStore(settings.data_root, SOURCE).load_watermark()
+        watermark = StateStore(data_root, source).load_watermark()
         window = incremental_range(
             watermark=watermark.value if watermark else None,
             bootstrap_from=args.date_from,
             date_to=args.date_to,
-            overlap_days=settings.pncp_overlap_days,
+            overlap_days=overlap_days,
             today=today,
+            lag_days=lag_days,
         )
         if window is None:
             _emit({"status": "up_to_date", "watermark": watermark.value if watermark else None})
-            return 0
-        mode, (date_from, date_to) = RunMode.INCREMENTAL, window
-    else:
-        if args.date_from is None or args.date_to is None:
-            raise ValueError("pass --from and --to, or --incremental")
-        validate_range(args.date_from, args.date_to, today=today)
-        mode, date_from, date_to = RunMode.RANGE, args.date_from, args.date_to
+            return None
+        return RunMode.INCREMENTAL, window[0], window[1]
+    if args.date_from is None or args.date_to is None:
+        raise ValueError("pass --from and --to, or --incremental")
+    validate_range(args.date_from, args.date_to, today=today)
+    return RunMode.RANGE, args.date_from, args.date_to
 
-    request = IngestRequest(
-        run_id=args.run_id or new_run_id(SOURCE, utc_now()),
-        mode=mode,
-        date_from=date_from,
-        date_to=date_to,
-        limit=args.limit,
-        modalidades=tuple(sorted(set(args.modalidades))) if args.modalidades else None,
-        max_requests=args.max_requests,
-    )
-    manifest = asyncio.run(run_ingest(settings, request))
+
+def _ingest_summary(manifest: Any) -> int:
     _emit(
         {
             "run_id": manifest.run_id,
+            "source": manifest.source,
+            "stream": manifest.stream,
             "status": manifest.status.value,
             "mode": manifest.mode.value,
             "scope": manifest.scope,
             "window": [manifest.parameters.date_from, manifest.parameters.date_to],
+            "effective_window": [manifest.effective_from, manifest.effective_to],
             "watermark_before": manifest.watermark_before,
+            "watermark_candidate": manifest.watermark_candidate,
             "watermark_after": manifest.watermark_after,
             "watermark_advanced": manifest.watermark_advanced,
+            "watermark_note": manifest.watermark_note,
             "discovery": manifest.discovery.model_dump(),
             "requests": manifest.requests.model_dump(),
             "raw": manifest.raw.model_dump() if manifest.raw else None,
@@ -159,14 +274,150 @@ def _ingest_pncp(args: argparse.Namespace) -> int:
     return 0 if manifest.status.value == "succeeded" else 1
 
 
-def _bronze_pncp(args: argparse.Namespace) -> int:
+def _ingest_pncp(args: argparse.Namespace) -> int:
     from procurement_intel.ingestion.config import IngestionSettings
-    from procurement_intel.ingestion.pncp.bronze import build_bronze
+    from procurement_intel.ingestion.http import utc_now
+    from procurement_intel.ingestion.pncp import SOURCE
+    from procurement_intel.ingestion.pncp.pipeline import IngestRequest, run_ingest, source_today
+    from procurement_intel.ingestion.run import new_run_id
 
-    manifest = build_bronze(IngestionSettings().data_root, args.run_id)
+    settings = IngestionSettings()
+    window = _window(
+        args,
+        source=SOURCE,
+        overlap_days=settings.pncp_overlap_days,
+        lag_days=1,
+        today=source_today(),
+        data_root=settings.data_root,
+    )
+    if window is None:
+        return 0
+    mode, date_from, date_to = window
+    request = IngestRequest(
+        run_id=args.run_id or new_run_id(SOURCE, utc_now()),
+        mode=mode,
+        date_from=date_from,
+        date_to=date_to,
+        limit=args.limit,
+        modalidades=tuple(sorted(set(args.modalidades))) if args.modalidades else None,
+        max_requests=args.max_requests,
+    )
+    return _ingest_summary(asyncio.run(run_ingest(settings, request)))
+
+
+def _ingest_compras(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.comprasgov import SOURCE
+    from procurement_intel.ingestion.comprasgov.pipeline import ModernRequest, run_modern_ingest
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.http import utc_now
+    from procurement_intel.ingestion.pncp.pipeline import source_today
+    from procurement_intel.ingestion.run import new_run_id
+
+    settings = IngestionSettings()
+    window = _window(
+        args,
+        source=SOURCE,
+        overlap_days=settings.comprasgov_overlap_days,
+        lag_days=settings.comprasgov_publication_lag_days,
+        today=source_today(),
+        data_root=settings.data_root,
+    )
+    if window is None:
+        return 0
+    mode, date_from, date_to = window
+    request = ModernRequest(
+        run_id=args.run_id or new_run_id(SOURCE, utc_now()),
+        mode=mode,
+        date_from=date_from,
+        date_to=date_to,
+        limit=args.limit,
+        modalidades=tuple(sorted(set(args.modalidades))) if args.modalidades else None,
+        max_requests=args.max_requests,
+    )
+    return _ingest_summary(asyncio.run(run_modern_ingest(settings, request)))
+
+
+def _ingest_compras_legacy(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.comprasgov import SOURCE
+    from procurement_intel.ingestion.comprasgov.pipeline import LegacyRequest, run_legacy_ingest
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.http import utc_now
+    from procurement_intel.ingestion.pncp.pipeline import source_today
+    from procurement_intel.ingestion.run import new_run_id
+
+    settings = IngestionSettings()
+    args.modalidades = None
+    window = _window(
+        args,
+        source=SOURCE,
+        overlap_days=0,
+        lag_days=1,
+        today=source_today(),
+        data_root=settings.data_root,
+    )
+    assert window is not None  # noqa: S101 - ranges are never "up to date"
+    _, date_from, date_to = window
+    request = LegacyRequest(
+        run_id=args.run_id or new_run_id(f"{SOURCE}-legacy", utc_now()),
+        date_from=date_from,
+        date_to=date_to,
+        limit=args.limit,
+        max_requests=args.max_requests,
+    )
+    return _ingest_summary(asyncio.run(run_legacy_ingest(settings, request)))
+
+
+def _ingest_compras_catalog(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.comprasgov import SOURCE
+    from procurement_intel.ingestion.comprasgov.pipeline import CatalogRequest, run_catalog_ingest
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.http import utc_now
+    from procurement_intel.ingestion.run import new_run_id
+
+    settings = IngestionSettings()
+    request = CatalogRequest(
+        run_id=args.run_id or new_run_id(f"{SOURCE}-catalog-{args.kind}", utc_now()),
+        kind=args.kind,
+        codes=tuple(args.codes) if args.codes else None,
+        max_pages=args.max_pages,
+        max_requests=args.max_requests,
+    )
+    return _ingest_summary(asyncio.run(run_catalog_ingest(settings, request)))
+
+
+def _import_compras_csv(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.comprasgov import SOURCE
+    from procurement_intel.ingestion.comprasgov.csv_import import CsvImportRequest, import_csv
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.http import utc_now
+    from procurement_intel.ingestion.run import new_run_id
+
+    request = CsvImportRequest(
+        run_id=args.run_id or new_run_id(f"{SOURCE}-csv-{args.dataset}", utc_now()),
+        dataset=args.dataset,
+        file=args.file,
+        source_url=args.source_url,
+    )
+    manifest = import_csv(IngestionSettings(), request)
     _emit(
         {
             "run_id": manifest.run_id,
+            "source": manifest.source,
+            "stream": manifest.stream,
+            "status": manifest.status.value,
+            "raw": manifest.raw.model_dump() if manifest.raw else None,
+            "schema_drift": manifest.schema_drift,
+            "error": manifest.error_summary.model_dump() if manifest.error_summary else None,
+        }
+    )
+    return 0 if manifest.status.value == "succeeded" else 1
+
+
+def _bronze_summary(manifest: Any) -> int:
+    _emit(
+        {
+            "run_id": manifest.run_id,
+            "source": manifest.source,
             "bronze": manifest.bronze.model_dump() if manifest.bronze else None,
             "entities": {k: v.model_dump() for k, v in manifest.entities.items()},
             "quarantine": manifest.quarantine.model_dump(),
@@ -175,6 +426,20 @@ def _bronze_pncp(args: argparse.Namespace) -> int:
         }
     )
     return 0
+
+
+def _bronze_pncp(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.pncp.bronze import build_bronze
+
+    return _bronze_summary(build_bronze(IngestionSettings().data_root, args.run_id))
+
+
+def _bronze_compras(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.comprasgov.bronze import build_bronze
+    from procurement_intel.ingestion.config import IngestionSettings
+
+    return _bronze_summary(build_bronze(IngestionSettings().data_root, args.run_id))
 
 
 def _checks_payload(checks: Sequence[Any]) -> tuple[int, dict[str, Any]]:
@@ -189,48 +454,167 @@ def _checks_payload(checks: Sequence[Any]) -> tuple[int, dict[str, Any]]:
 
 def _quality_check(args: argparse.Namespace) -> int:
     from procurement_intel.ingestion.config import IngestionSettings
-    from procurement_intel.ingestion.pncp.quality import check_run
+    from procurement_intel.silver.inputs import CHECKERS
 
-    code, payload = _checks_payload(check_run(IngestionSettings().data_root, args.run_id))
-    _emit({"run_id": args.run_id, **payload})
+    checks = CHECKERS[args.source](IngestionSettings().data_root, args.run_id)
+    code, payload = _checks_payload(checks)
+    _emit({"run_id": args.run_id, "source": args.source, **payload})
     return code
 
 
-def _pipeline_sample(args: argparse.Namespace) -> int:
-    from procurement_intel.ingestion.pncp.sample import run_sample
-
-    result = run_sample(args.fixtures_dir, args.data_root)
-    code, payload = _checks_payload(result.checks)
-    manifest = result.manifest
+def _silver_summary(data_root: Path, manifest: Any, extra: dict[str, Any] | None = None) -> int:
+    report = {}
+    if manifest.report and (data_root / manifest.report).exists():
+        report = json.loads((data_root / manifest.report).read_text(encoding="utf-8"))
     _emit(
         {
-            "run_id": manifest.run_id,
+            "silver_run_id": manifest.silver_run_id,
+            "kind": manifest.kind,
             "status": manifest.status.value,
-            "data_root": str(args.data_root),
-            "entities": {k: v.model_dump() for k, v in manifest.entities.items()},
-            "quarantine": manifest.quarantine.model_dump(),
-            "schema_drift": manifest.schema_drift,
-            "bronze_artifacts": [a.model_dump() for a in manifest.bronze_artifacts],
-            "raw_digest": manifest.raw.digest if manifest.raw else None,
-            "quality": payload,
+            "location": manifest.location,
+            "report": manifest.report,
+            "gates": report.get("gates", []),
+            "gates_failed": manifest.gates_failed,
+            "row_counts": report.get("row_counts"),
+            "logical_digests": report.get("logical_digests"),
+            "error": manifest.error_summary.model_dump() if manifest.error_summary else None,
+            **(extra or {}),
         }
     )
-    return code if manifest.status.value == "succeeded" else 1
+    return 0 if manifest.status.value == "succeeded" else 1
+
+
+def _silver_build(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.http import utc_now
+    from procurement_intel.ingestion.run import new_run_id
+    from procurement_intel.silver.build import SilverRequest, build_silver_run
+    from procurement_intel.silver.inputs import discover_eligible, parse_input
+
+    data_root = IngestionSettings().data_root
+    extra: dict[str, Any] = {}
+    if args.all_eligible:
+        inputs, skipped = discover_eligible(data_root)
+        extra["skipped_inputs"] = skipped
+    else:
+        inputs = [parse_input(spec) for spec in args.inputs]
+    request = SilverRequest(run_id=args.run_id or new_run_id("silver", utc_now()), inputs=inputs)
+    return _silver_summary(data_root, build_silver_run(data_root, request), extra)
+
+
+def _silver_quality(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.silver.build import load_manifest
+
+    data_root = IngestionSettings().data_root
+    manifest = load_manifest(data_root, args.run_id)
+    if manifest is None:
+        raise FileNotFoundError(f"no Silver manifest for run {args.run_id}")
+    return _silver_summary(data_root, manifest)
+
+
+def _silver_spark_check(args: argparse.Namespace) -> int:
+    import shutil
+
+    from pyspark.sql import functions
+
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.silver.spark import SPARK_CONF, spark_session
+
+    work_dir = IngestionSettings().data_root / "tmp" / "spark" / "spark-check"
+    try:
+        with spark_session(work_dir) as spark:
+            jvm = spark.sparkContext._jvm  # read-only lookup of the JVM version
+            assert jvm is not None  # noqa: S101
+            row = spark.range(1000).agg(functions.sum("id").alias("total")).first()
+            payload = {
+                "spark_version": spark.version,
+                "java_version": jvm.java.lang.System.getProperty("java.version"),
+                "python": sys.executable,
+                "master": spark.sparkContext.master,
+                "ui_url": spark.sparkContext.uiWebUrl,
+                "driver_bind_address": spark.conf.get("spark.driver.bindAddress"),
+                "configured": SPARK_CONF,
+                "job_ok": row is not None and row["total"] == 499500,
+            }
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+    _emit(payload)
+    return 0 if payload["job_ok"] and payload["ui_url"] is None else 1
+
+
+def _pipeline_sample(args: argparse.Namespace) -> int:
+    from procurement_intel.sample import run_full_sample
+
+    result = run_full_sample(
+        pncp_fixtures=args.pncp_fixtures,
+        compras_fixtures=args.compras_fixtures,
+        compras_csv=args.compras_csv,
+        data_root=args.data_root,
+    )
+    silver = result.silver
+    _emit(
+        {
+            "passed": result.ok,
+            "data_root": str(args.data_root),
+            "runs": [
+                {
+                    "source": run.source,
+                    "run_id": run.manifest.run_id,
+                    "stream": run.manifest.stream,
+                    "status": run.manifest.status.value,
+                    "entities": {k: v.rows_written for k, v in run.manifest.entities.items()},
+                    "quarantine_rows": run.manifest.quarantine.rows,
+                    "raw_digest": run.manifest.raw.digest if run.manifest.raw else None,
+                    "failed_checks": [c.name for c in run.checks if not c.ok],
+                }
+                for run in result.runs
+            ],
+            "silver": None
+            if silver is None
+            else {
+                "silver_run_id": silver.silver_run_id,
+                "status": silver.status.value,
+                "gates_failed": silver.gates_failed,
+                "report": silver.report,
+                "rows": {k: v.rows for k, v in silver.outputs.items()},
+                "logical_digests": {k: v.logical_digest for k, v in silver.outputs.items()},
+            },
+        }
+    )
+    return 0 if result.ok else 1
+
+
+HANDLERS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
+    ("ingest", "pncp"): _ingest_pncp,
+    ("ingest", "compras"): _ingest_compras,
+    ("ingest", "compras-legacy"): _ingest_compras_legacy,
+    ("ingest", "compras-catalog"): _ingest_compras_catalog,
+    ("import", "compras-csv"): _import_compras_csv,
+    ("bronze", "pncp"): _bronze_pncp,
+    ("bronze", "compras"): _bronze_compras,
+    ("quality", "check"): _quality_check,
+    ("silver", "build"): _silver_build,
+    ("silver", "quality"): _silver_quality,
+    ("silver", "spark-check"): _silver_spark_check,
+    ("pipeline", "sample"): _pipeline_sample,
+}
+SUBCOMMAND = {
+    "ingest": "source",
+    "import": "source",
+    "bronze": "source",
+    "quality": "action",
+    "silver": "action",
+    "pipeline": "name",
+}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     configure_logging(args.log_level, stream=sys.stderr)
-    handlers = {
-        ("ingest", "pncp"): _ingest_pncp,
-        ("bronze", "pncp"): _bronze_pncp,
-        ("quality", "check"): _quality_check,
-        ("pipeline", "sample"): _pipeline_sample,
-    }
-    subcommand = {"ingest": "source", "bronze": "source", "quality": "action", "pipeline": "name"}
-    key = (args.command, getattr(args, subcommand[args.command]))
+    key = (args.command, getattr(args, SUBCOMMAND[args.command]))
     try:
-        return handlers[key](args)
+        return HANDLERS[key](args)
     except (ValueError, FileNotFoundError, FileExistsError) as exc:
         logger.error(
             "command failed", extra={"error_category": "invalid_request", "error": str(exc)}

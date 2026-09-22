@@ -1,4 +1,4 @@
-# Architecture overview (Stages 1–2)
+# Architecture overview (Stages 1–3)
 
 This describes what is implemented now. Later stages extend it through ADRs.
 
@@ -9,13 +9,15 @@ One repository, one deployable stack, separated into modules rather than service
 
 | Path | Module | Language |
 |---|---|---|
-| `src/procurement_intel` | shared library: JSON logging, `procintel` CLI, ingestion (extra `ingestion`) | Python 3.13 |
+| `src/procurement_intel` | shared library: JSON logging, `procintel` CLI, ingestion (extra `ingestion`), Silver (extra `silver`: PySpark) | Python 3.13 |
+| `spark/jobs` | thin batch entrypoints for the Silver build and its quality report | Python 3.13 |
 | `apps/api` | HTTP API, package `app`, depends on `procurement_intel` | Python 3.13 / FastAPI |
 | `apps/web` | web application | TypeScript / Next.js |
 
 The Python side is a single uv workspace: the root project `procurement-intel` and the
 member `apps/api` (`procurement-intel-api`) share one `uv.lock`. The API image installs
-only `procurement-intel-api` and its dependencies (no dev tools).
+only `procurement-intel-api` and its dependencies (no dev tools, no ingestion or Silver
+extras: no pyarrow, no PySpark).
 
 ## Runtime topology
 
@@ -91,6 +93,8 @@ procintel quality check ──► checksums, ZSTD, schema, counts, provenance, k
 | `http.py` | shared async client: timeouts, retry policy, backoff + jitter, Retry-After, concurrency, pacing, request metrics |
 | `raw.py` | request fingerprint, immutable Raw store, fetch-through-Raw (reuse on resume), rejected answers kept under `errors/` |
 | `files.py` | atomic writes, SHA-256, canonical JSON for hashes |
+| `engine.py` | shared run lifecycle (`execute_run`) and the resumable listing + enrichment loop (`ListingIngestion`) |
+| `contracts.py` / `bronze_common.py` / `quality.py` | shared contract policy, Bronze mechanics (quarantine, de-duplication, ZSTD writes), per-run checks |
 | `run.py` / `state.py` | run manifest; checkpoint and watermark |
 | `fixtures.py` | offline transport answering from fixture files (sample and tests) |
 | `pncp/contracts.py` | executable source contracts, natural keys, drift, quarantine violations |
@@ -98,5 +102,61 @@ procintel quality check ──► checksums, ZSTD, schema, counts, provenance, k
 | `pncp/pipeline.py` | discovery, enrichment, resume, watermark |
 | `pncp/bronze.py` / `pncp/quality.py` / `pncp/sample.py` | Bronze build, run checks, offline sample |
 
-CI runs the unit and contract tests plus the offline sample pipeline and its Parquet
-validation. It never calls PNCP. `make source-smoke-pncp` is the manual live check.
+## Compras.gov.br (Stage 3)
+
+The same engine drives three API streams and one file-import path:
+
+```
+modern (Lei 14.133): 13 documented modalidades × publication day
+  GET 1_consultarContratacoes_PNCP_14133 (final date sent +1: it is exclusive)
+  per idCompra: 2.1_…Itens…_Id, and 3.1_…Resultado…_Id when a result is announced
+  -> watermark (publication date) for succeeded, full-scope incremental runs only, up to the
+     newest publication day with records (trailing empty days are read again by the next run)
+legacy: 1_consultarLicitacao (pertence14133=false) × window; per id_compra: 2.1_consultarItemLicitacao_Id
+catalogues: 4_consultarItemMaterial / 6_consultarItemServico, all pages or codes (snapshot, no watermark)
+CSV: one official file -> copied into Raw (SHA-256) -> header check -> explicit column mapping
+procintel bronze compras -> 7 source-aligned entities (same columns for API and CSV rows)
+```
+
+| Module (`src/procurement_intel/ingestion/comprasgov/`) | Responsibility |
+|---|---|
+| `contracts.py` | executable contracts (API field names), identity checks, `_Id` completeness |
+| `endpoints.py` | official endpoints and the documented modalidade codes |
+| `pipeline.py` | the modern, legacy and catalogue streams on the shared engine |
+| `csv_import.py` | bounded import of official CSV files, header check, column mapping |
+| `bronze.py` / `quality.py` | Bronze build (API and CSV) and run checks |
+
+## Silver (Stage 3)
+
+`procintel silver build` (or `spark/jobs/silver_build.py`) runs Spark 4.0.4 in local mode
+inside the CLI process ([ADR 0006](../adr/0006-local-batch-spark-for-silver.md)):
+
+```
+eligible Bronze runs (succeeded, quality-checked, full scope, not sample)
+   │ latest version of each source record across runs
+   ▼
+canonical keys (PNCP control number / item number / result sequence; else source-local keys)
+   │ PNCP precedence, Compras.gov.br fills nulls, conflicts counted, identity conflicts gated
+   ▼
+procurement, procurement_item, award_result, contract, supplier, buyer, catalog_item,
+source_provenance ──► silver/_staging ──► gates ──► silver/run_id=<id> | silver/_rejected
+                                             └──► quality/silver/run_id=<id>/report.json
+```
+
+| Module (`src/procurement_intel/silver/`) | Responsibility |
+|---|---|
+| `schemas.py` | Silver schemas (`SCHEMA_VERSION`) |
+| `inputs.py` | input eligibility (production vs sample) |
+| `transform.py` | canonical keys and IDs, precedence, conflicts, provenance ([ADR 0007](../adr/0007-cross-source-identity-and-provenance.md)) |
+| `quality.py` | gates, metrics and logical digests |
+| `build.py` / `spark.py` | staging, promotion, manifest and report; the local Spark session |
+
+`procintel pipeline sample` (`src/procurement_intel/sample.py`) runs all of the above
+offline from synthetic fixtures.
+
+## CI
+
+CI runs lint, types, the unit/contract/Silver tests (local Spark on Temurin 17), the
+offline sample pipeline, the per-run Bronze checks and the Silver gate. It never calls PNCP
+or Compras.gov.br and never downloads CSV files. `make source-smoke-pncp` and
+`make source-smoke-compras` are the manual live checks.

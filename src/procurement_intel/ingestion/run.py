@@ -28,6 +28,8 @@ class RunMode(StrEnum):
     RANGE = "range"  # explicit --from/--to; never moves the watermark
     INCREMENTAL = "incremental"  # from the watermark (+ overlap); may move it
     SAMPLE = "sample"  # offline fixtures; never moves the watermark
+    SNAPSHOT = "snapshot"  # versioned reference snapshot (catalogues); no watermark
+    IMPORT = "import"  # explicit file import (official CSV); never moves the watermark
 
 
 def new_run_id(source: str, now: datetime) -> str:
@@ -46,11 +48,19 @@ class _Model(BaseModel):
 
 
 class RunParameters(_Model):
-    date_from: date
-    date_to: date
+    # Publication window (None for streams without one: catalogue snapshots, file imports).
+    date_from: date | None = None
+    date_to: date | None = None
     limit: int | None = None
     modalidades: list[int] | None = None
     max_requests: int | None = None
+    # Catalogue snapshots: explicit codes and/or a page cap make the snapshot partial.
+    catalog_codes: list[int] | None = None
+    max_pages: int | None = None
+    # File imports: official dataset name, the file as given and its declared origin URL.
+    dataset: str | None = None
+    source_file: str | None = None
+    source_url: str | None = None
 
 
 class ErrorSummary(_Model):
@@ -86,6 +96,9 @@ class DiscoveryCounters(_Model):
     # attempt that met it; a later resume may still complete the run).
     child_fetch_failures: int = 0
     contracts_404_as_empty: int = 0
+    # Reference data without enrichment (catalogue snapshots).
+    records_listed: int = 0
+    records_invalid: int = 0
 
 
 class EntityCounters(_Model):
@@ -96,6 +109,9 @@ class EntityCounters(_Model):
     # Valid records outside the processed scope of a --limit run (listing pages return more
     # records than the limit); counted, not written, so Bronze never implies missing children.
     rows_out_of_scope: int = 0
+    # Rows an official file marks as no longer current (e.g. Compras.gov.br CSV
+    # ``ind_atual = False``); counted, not written.
+    rows_superseded: int = 0
 
 
 class ArtifactRef(_Model):
@@ -130,6 +146,9 @@ class RunManifest(_Model):
     format_version: Literal[1] = 1
     run_id: str
     source: str
+    # Sub-stream of a source with several ingestion paths (e.g. Compras.gov.br
+    # "modern", "legacy", "catalog_material", "csv_itens"); None for single-stream sources.
+    stream: str | None = None
     mode: RunMode
     scope: Literal["full", "limited"]
     parameters: RunParameters
@@ -140,8 +159,14 @@ class RunManifest(_Model):
     effective_from: date | None = None
     effective_to: date | None = None
     watermark_before: date | None = None
+    # Date a succeeded, complete, full-scope incremental run proposed for the watermark:
+    # the end of the queried window, or, for a source whose publication lag is not
+    # guaranteed, the newest day it has shown records for (None: no such day).
+    watermark_candidate: date | None = None
     watermark_after: date | None = None
     watermark_advanced: bool = False
+    # Why the watermark stops short of the end of the queried window, when it does.
+    watermark_note: str | None = None
     ingest: StageResult | None = None
     bronze: StageResult | None = None
     modalidades: list[ModalidadeRef] = Field(default_factory=list)

@@ -13,6 +13,10 @@ ingestion = [
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
 ]
+# Batch Silver build (local Spark, no cluster). Never installed in the API image.
+silver = [
+    "pyspark==4.0.4",
+]
 
 [project.scripts]
 procintel = "procurement_intel.cli:main"
@@ -37,7 +41,7 @@ procurement-intel-api = { workspace = true }
 [dependency-groups]
 dev = [
     # Workspace members installed for local development, tests and type checking.
-    "procurement-intel[ingestion]",
+    "procurement-intel[ingestion,silver]",
     "procurement-intel-api",
     "mypy>=2.3.1",
     "pytest>=9.1.1",
@@ -58,15 +62,22 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106", "PT018"]
-# Field names mirror the PNCP API (camelCase) on purpose.
-"src/procurement_intel/ingestion/pncp/contracts.py" = ["N815"]
+# Field names mirror the source APIs (PNCP, Compras.gov.br: camelCase) on purpose.
+"src/procurement_intel/ingestion/*/contracts.py" = ["N815"]
+# `from pyspark.sql import functions as F` is the idiomatic PySpark import.
+"src/procurement_intel/silver/*.py" = ["N812"]
+"tests/silver/*.py" = ["N812", "S101", "S105", "S106", "PT018"]
 
 [tool.mypy]
 python_version = "3.13"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
-files = ["src", "tests", "apps/api/app", "apps/api/tests"]
+files = ["src", "tests", "apps/api/app", "apps/api/tests", "spark/jobs"]
+# Module names come from these bases: tests/conftest.py is "conftest" and
+# apps/api/tests/conftest.py is "tests.conftest" (no duplicate module).
+explicit_package_bases = true
+mypy_path = ["src", "tests", "apps/api"]
 
 [[tool.mypy.overrides]]
 # pyarrow ships no type information (no py.typed); its API is treated as Any.
@@ -88,4 +99,8 @@ filterwarnings = [
     "error",
     # Raised inside starlette.testclient (third-party), not by project code.
     "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+    # py4j (PySpark's bridge to the local JVM) leaves its loopback sockets to the garbage
+    # collector; only these third-party socket warnings are ignored.
+    "ignore:unclosed <socket.socket:ResourceWarning",
+    "ignore:Exception ignored in. <socket.socket:pytest.PytestUnraisableExceptionWarning",
 ]

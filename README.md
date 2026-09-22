@@ -4,14 +4,18 @@ Brazil Procurement Intelligence aims to turn Brazilian public procurement open
 data into a searchable, analysable and traceable dataset, where every served
 fact can be traced back to its official source.
 
-## Status: Stage 2 — source contracts + PNCP ingestion
+## Status: Stage 3 — Compras.gov.br + canonical Silver
 
 - **Stage 1 (done):** toolchains, a minimal API and web app, PostgreSQL with
   pgvector, a local gateway, quality gates and CI.
-- **Stage 2 (this stage):** a batch CLI (`procintel`) that reads the official PNCP
+- **Stage 2 (done):** a batch CLI (`procintel`) that reads the official PNCP
   API into a local, file-based **Raw** layer and a typed **Bronze** layer
   (Parquet/ZSTD), with executable source contracts, quarantine, run manifests,
   checkpoints and a watermark.
+- **Stage 3 (this stage):** Compras.gov.br (Lei 14.133 API, a bounded federal legacy slice,
+  CATMAT/CATSER catalogues and the official CSV files) into Raw/Bronze on the same engine,
+  and a **canonical Silver** layer built with local batch Spark: PNCP and Compras.gov.br
+  merged only by reliable keys, detailed provenance, quality gates and a report.
 
 Nothing is loaded into PostgreSQL yet, and the API and web app do not serve any
 procurement data.
@@ -34,12 +38,19 @@ Serving stack (Stage 1):
                  network
 ```
 
-Batch ingestion (Stage 2, local CLI, [ADR 0005](docs/adr/0005-file-based-ingestion-state.md)):
+Batch data pipeline (local CLI; [ADR 0005](docs/adr/0005-file-based-ingestion-state.md),
+[ADR 0006](docs/adr/0006-local-batch-spark-for-silver.md), [ADR 0007](docs/adr/0007-cross-source-identity-and-provenance.md)):
 
 ```
-PNCP official API ──GET──► shared HTTP client ──► Raw (as received) ──► contracts ──► Bronze (Parquet/ZSTD)
- (public, no auth)         retries, pacing        + forensic meta         │               + quarantine
-                                                                          └──► run manifest, checkpoint, watermark
+PNCP API ─────────────┐                                                        ┌─► Bronze pncp (Parquet/ZSTD)
+Compras.gov.br API ───┼─GET─► shared HTTP client ─► Raw (as received) ─► contracts ─┤   + quarantine
+Compras.gov.br CSV ───┘ (import: file copied + SHA-256)                        └─► Bronze comprasgov
+                                              run manifests, checkpoints, watermarks │
+                                                                                     ▼
+              eligible runs only ─► local Spark (local[2], no UI) ─► Silver staging ─► quality gates
+                                                                          │ pass            │ fail
+                                                                   silver/run_id=…   silver/_rejected/…
+                                                                   + report.json     + report.json
 ```
 
 - **api**: FastAPI, Python 3.13, `/api/v1` health and version endpoints.
@@ -48,6 +59,7 @@ PNCP official API ──GET──► shared HTTP client ──► Raw (as receiv
 - **caddy**: the stack's gateway, HTTP only, published on loopback. Public TLS
   is handled by the VPS-level Caddy ([ADR 0004](docs/adr/0004-caddy-gateway-on-shared-vps.md)).
 - **procintel**: batch CLI, run on the host through uv. It is not a network service.
+  Silver runs Spark inside that process (Java 17); there is no Spark service.
 
 More detail: [docs/architecture/overview.md](docs/architecture/overview.md).
 
@@ -59,6 +71,7 @@ More detail: [docs/architecture/overview.md](docs/architecture/overview.md).
 | uv | 0.12.17 | enforced by `required-version` in `pyproject.toml` |
 | Python | 3.13.15 | installed and managed by uv (`.python-version`); the system Python is not used |
 | Node.js + npm | 22.22.x (`.nvmrc`) | web app tooling |
+| Java (JDK) | 17 or 21 | only for the Silver layer (local Spark 4.0.4); `make spark-check` |
 | GNU Make, curl, openssl | any recent | used by the Makefile and scripts |
 
 Install uv from its official installer, pinned to the release:
@@ -70,7 +83,7 @@ Install uv from its official installer, pinned to the release:
 make bootstrap         # uv sync --locked (incl. ingestion extra), npm ci, .env with a random DB password
 make serve             # build and start the stack; waits until every service is healthy
 make smoke             # web, API liveness and API readiness through the gateway
-make pipeline-sample   # offline PNCP pipeline from fixtures: Raw -> Bronze -> quality checks
+make pipeline-sample   # offline pipeline from fixtures: PNCP + Compras.gov.br -> Bronze -> Spark Silver
 ```
 
 Then open <http://127.0.0.1:18080>.
@@ -78,10 +91,16 @@ Then open <http://127.0.0.1:18080>.
 | Target | What it does |
 |---|---|
 | `make lint` | Ruff lint + format check, mypy (strict), ESLint, TypeScript check |
-| `make test` | pytest: unit and contract tests (offline, no database, no network) |
-| `make pipeline-sample` | deterministic offline sample of the full PNCP pipeline (writes to `data/sample/`) |
+| `make test` | pytest: unit, contract and Silver tests (offline, local Spark, no database, no network) |
+| `make pipeline-sample` | deterministic offline sample of the whole pipeline, Silver included (writes to `data/sample/`) |
 | `make ingest-pncp` | incremental PNCP ingestion + Bronze + checks; first run needs `FROM=YYYY-MM-DD` |
+| `make ingest-compras` | incremental Compras.gov.br (Lei 14.133) ingestion + Bronze + checks; first run needs `FROM=` |
+| `make ingest-compras-catalog` | full CATMAT (`KIND=material`) or CATSER (`KIND=service`) snapshot + Bronze + checks |
+| `make silver` | Silver run from every eligible Bronze run (`spark/jobs/silver_build.py`) |
+| `make silver-quality` | gates of a Silver run (`SILVER_RUN_ID=`) |
+| `make spark-check` | start local Spark once; report Spark, Java and Python versions; confirm no UI |
 | `make source-smoke-pncp` | tiny **live** PNCP check (1 day, 1 modalidade, 3 procurements, ≤150 requests) |
+| `make source-smoke-compras` | tiny **live** Compras.gov.br check (Lei 14.133 ≤20 requests, legacy ≤10, 1 catalogue page) |
 | `make web-build` | Next.js production build |
 | `make db-check` | PostgreSQL version, pgvector version and a vector query, inside the container |
 | `make ps` / `make logs` | container status / recent logs |
@@ -120,6 +139,7 @@ procurements), `--modalidade CODE` (repeatable; must be active in the PNCP domai
 - **Watermark:** the last publication date fully captured by a successful incremental run
   with full scope. Range, limited, sample and failed runs never move it. See
   [ADR 0005](docs/adr/0005-file-based-ingestion-state.md) for the exact semantics and limits.
+  For Compras.gov.br, it moves only up to the newest publication day with records (see below).
 
 Settings come from environment variables with conservative defaults. **None of them is an
 official PNCP limit; PNCP documents no rate limit.**
@@ -133,6 +153,10 @@ official PNCP limit; PNCP documents no rate limit.**
 | `HTTP_CONNECT_TIMEOUT_SECONDS` / `HTTP_READ_TIMEOUT_SECONDS` / `HTTP_TOTAL_TIMEOUT_SECONDS` | `10` / `60` / `120` | per attempt |
 | `PNCP_WINDOW_DAYS` | `1` | publication days per discovery call |
 | `PNCP_OVERLAP_DAYS` | `2` | days re-read before the watermark in incremental runs |
+| `COMPRASGOV_PAGE_SIZE` / `COMPRASGOV_CATALOG_PAGE_SIZE` | `500` | page size (official range 10..500) |
+| `COMPRASGOV_WINDOW_DAYS` / `COMPRASGOV_LEGACY_WINDOW_DAYS` | `1` / `7` | publication days per listing call |
+| `COMPRASGOV_OVERLAP_DAYS` | `2` | days re-read before the Compras.gov.br watermark |
+| `COMPRASGOV_PUBLICATION_LAG_DAYS` | `8` | default incremental end = today − lag (delay observed on 2026-09-22; a query horizon, not proof of completeness) |
 
 Data layout under `DATA_ROOT` (never committed):
 
@@ -142,7 +166,62 @@ raw/source=pncp/run_id=<run>/errors/endpoint=<family>/<request-sha256>.<n>.json 
 bronze/source=pncp/entity=<procurements|procurement_items|item_results|contracts>/publication_month=YYYY-MM/part-<run>.parquet
 quarantine/source=pncp/run_id=<run>/quarantine.parquet
 manifests/source=pncp/{runs/<run>.json, checkpoints/<run>.json, watermark.json}
+raw/source=comprasgov/run_id=<run>/endpoint=<family>/…  |  raw/source=comprasgov/run_id=<run>/file=<dataset>/<file>.csv (+ .meta.json)
+bronze/source=comprasgov/entity=<modern_procurements|modern_items|modern_results|legacy_procurements|legacy_items|catalog_material_items|catalog_service_items>/part-<run>.parquet
+manifests/source=comprasgov/{runs/, checkpoints/, watermark.json}      # watermark: Lei 14.133 API stream only
+silver/run_id=<id>/entity=<entity>/                                    # promoted Silver (Spark Parquet/ZSTD)
+silver/_rejected/run_id=<id>/                                          # a run whose gates failed
+quality/silver/run_id=<id>/{report.json, diagnostics/}
+manifests/silver/runs/<id>.json
+tmp/spark/<id>/                                                        # Spark scratch, removed after each run
 ```
+
+## Compras.gov.br ingestion
+
+```bash
+uv run procintel ingest compras --from 2026-09-10 --to 2026-09-10          # Lei 14.133 range
+uv run procintel ingest compras --incremental --from 2026-09-01             # first incremental run
+uv run procintel ingest compras --incremental                               # watermark - overlap .. today - lag
+uv run procintel ingest compras-legacy --from 2023-12-04 --to 2023-12-04    # bounded legacy slice
+uv run procintel ingest compras-catalog --kind service                      # full CATSER snapshot
+uv run procintel ingest compras-catalog --kind material --code 454460       # partial CATMAT snapshot
+uv run procintel import compras-csv --dataset itens --file <downloaded official CSV> \
+    --source-url https://repositorio.dados.gov.br/seges/comprasgov/diario/<file>.csv
+uv run procintel bronze compras --run-id <run-id>
+uv run procintel quality check --source comprasgov --run-id <run-id>
+```
+
+- **Lei 14.133 (API):** discovery by Compras.gov.br modalidade (the 13 codes of Manual v2.0
+  §10.1) x publication day; items and results through the `_Id` endpoints of each
+  `idCompra` (no global scans). Only this stream has a watermark. The incremental end stays
+  `COMPRASGOV_PUBLICATION_LAG_DAYS` (8) behind today because the source publishes with a
+  delay (observed, not official). That delay is not trusted as complete: the watermark moves
+  only up to the newest publication day with records. Days at the end of the window that
+  are empty in every modalidade stay queried but unconfirmed, and the next run reads them
+  again (see `DATA_SOURCES.md`).
+- **Legacy:** `1_consultarLicitacao` with `pertence14133=false` and the items of each
+  licitação; range only.
+- **Catalogues:** versioned snapshots, never part of a procurement run.
+- **CSV:** one official file already downloaded (never crawled or downloaded by the CLI),
+  copied into Raw with its SHA-256 and mapped column by column onto the API fields.
+
+## Silver (canonical, local Spark)
+
+```bash
+uv run procintel silver build --all-eligible                      # or --input pncp:<run> --input comprasgov:<run>
+uv run procintel silver quality --run-id <silver-run-id>
+```
+
+- Entities: `procurement`, `procurement_item`, `award_result`, `contract` (PNCP only),
+  `supplier` (legal persons only), `buyer`, `catalog_item`, and `source_provenance`.
+- Merge only by reliable keys (PNCP control number, PNCP item number, result sequence);
+  PNCP wins shared fields, Compras.gov.br fills PNCP nulls, disagreements are counted; no
+  fuzzy matching ([ADR 0007](docs/adr/0007-cross-source-identity-and-provenance.md)).
+- Inputs must be succeeded, quality-checked, full-scope, non-sample runs. A catalogue
+  snapshot of an explicit code list is allowed (missing codes then stay warnings); a
+  page-capped snapshot, such as the live smoke's, is not.
+- Written to a staging area, checked by the quality gates, then promoted to
+  `silver/run_id=<id>/` or kept in `silver/_rejected/`; a report is always written.
 
 ## Local ports
 
@@ -150,7 +229,8 @@ manifests/source=pncp/{runs/<run>.json, checkpoints/<run>.json, watermark.json}
 |---|---|---|
 | 18080 (`GATEWAY_PORT`) | 127.0.0.1 only | Caddy gateway |
 
-Nothing else is published on the host. The ingestion CLI opens no port.
+Nothing else is published on the host. The ingestion CLI opens no port; local Spark binds
+only to 127.0.0.1 with its UI disabled, and only while a Silver job runs.
 
 ## API endpoints
 
@@ -169,9 +249,13 @@ There are no write, ingestion or admin endpoints.
 apps/api/                         FastAPI application (package `app`) and its tests
 apps/web/                         Next.js application
 src/procurement_intel/            shared library and `procintel` CLI
-  ingestion/                      HTTP client, Raw, run manifest, checkpoint/watermark
+  ingestion/                      engine, HTTP client, Raw, contracts, Bronze helpers, run state
   ingestion/pncp/                 PNCP contracts, endpoints, pipeline, Bronze, quality, sample
-tests/unit, tests/contract        offline tests; tests/fixtures/pncp = synthetic PNCP responses
+  ingestion/comprasgov/           Compras.gov.br contracts, endpoints, pipeline, CSV import, Bronze
+  silver/                         Silver schemas, inputs, transforms, gates, build (Spark)
+spark/jobs/                       thin batch entrypoints (Silver build and quality)
+tests/unit, tests/contract        offline tests; tests/fixtures = synthetic PNCP/Compras responses
+tests/silver                      Silver tests on a shared local Spark session
 infra/, scripts/                  Dockerfiles, gateway config, smoke and DB checks
 docs/architecture/, docs/adr/     architecture notes and decision records
 .github/workflows/                CI
@@ -179,23 +263,28 @@ docs/architecture/, docs/adr/     architecture notes and decision records
 
 ## Not implemented yet
 
-Compras.gov.br and CNPJ sources, Silver/cross-source models, Spark, dbt, Gold, loading
-into PostgreSQL, embeddings, semantic search, anomaly detection, the real web UI, any
-scheduler, and public deployment. PNCP annual plans (PCA), price-registration intentions
-(IRP), atas and documents are not ingested. None of this should be read as provided.
+The CNPJ registry (Receita Federal, QSA), dbt, DuckDB/Gold, loading into PostgreSQL
+(serving schema, Alembic), embeddings, semantic search, price intelligence, anomaly
+detection, the real web UI, any scheduler, and public deployment. Not ingested: PNCP annual
+plans (PCA), price-registration intentions (IRP), atas and documents; Compras.gov.br ARP,
+Pesquisa de Preços, Contratos (module 09), Pregões/Compras sem Licitação/RDC, SICAF, and a
+full national history. None of this should be read as provided.
 
 ## Data, provenance and licensing
 
 Only public data is used. Every Bronze row carries its provenance: run, request
-fingerprint, Raw file and checksum, fetch time, source timestamps and a record hash.
-Invalid records are quarantined and counted, never dropped silently. Source facts are
+fingerprint (API) or file line (CSV), Raw file and checksum, fetch or import time, source
+timestamps and a record hash; every Silver entity has one `source_provenance` row per source
+record. Invalid records are quarantined and counted, never dropped silently. Source facts are
 never replaced with generated content. See [DATA_SOURCES.md](DATA_SOURCES.md),
-[DATA_LICENSES.md](DATA_LICENSES.md) (no explicit dataset licence has been found for
-PNCP) and [ATTRIBUTION.md](ATTRIBUTION.md).
+[DATA_LICENSES.md](DATA_LICENSES.md) (PNCP: no explicit dataset licence found;
+Compras.gov.br: official reuse statement, catalogue licence "Creative Commons Attribution"
+without version) and [ATTRIBUTION.md](ATTRIBUTION.md).
 
-PNCP responses can include natural-person suppliers (CPF and names). They stay in the
-local Raw and Bronze layers only. Nothing is exposed through the API or web app, and
-there is no person search or enrichment.
+Both sources can include natural-person suppliers (CPF and names). They stay in the local
+Raw and Bronze layers only; Silver keeps just the supplier type for them and has no person
+dimension. Nothing is exposed through the API or web app, and there is no person search or
+enrichment.
 
 **Code license: pending the owner's decision** (Apache-2.0 has been proposed). No
 license file is published, so no rights are granted beyond viewing this private repository.

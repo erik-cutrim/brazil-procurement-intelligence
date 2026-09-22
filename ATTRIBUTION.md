@@ -1,6 +1,6 @@
 # Attribution
 
-Third-party software used directly by the project (Stages 1–2). Exact versions are in `uv.lock`,
+Third-party software used directly by the project (Stages 1–3). Exact versions are in `uv.lock`,
 `apps/web/package-lock.json` and the image references in `docker-compose.yml` and
 `infra/docker/`. Transitive dependencies carry their own licences.
 
@@ -18,6 +18,9 @@ Third-party software used directly by the project (Stages 1–2). Exact versions
 | [Pydantic](https://docs.pydantic.dev/) / pydantic-settings | validation, settings, source contracts | MIT |
 | [httpx2](https://github.com/pydantic/httpx2) | HTTP client for ingestion (and the API test client) | BSD-3-Clause |
 | [Apache Arrow / pyarrow](https://arrow.apache.org/) | Bronze Parquet (ZSTD) | Apache-2.0 |
+| [Apache Spark / PySpark](https://spark.apache.org/) 4.0.4 | Silver batch transformations (local mode) | Apache-2.0 |
+| [Py4J](https://www.py4j.org/) | PySpark's bridge to the JVM | BSD-3-Clause |
+| OpenJDK 17 (host package; Eclipse Temurin 17 in CI) | JVM for Spark | GPL-2.0 with Classpath Exception |
 | [psycopg](https://www.psycopg.org/psycopg3/) 3 (incl. psycopg-binary) | PostgreSQL driver | LGPL-3.0-only |
 | [Node.js](https://nodejs.org/) 22 | web runtime | MIT |
 | [Next.js](https://nextjs.org/) | web framework | MIT |
@@ -36,5 +39,10 @@ Third-party software used directly by the project (Stages 1–2). Exact versions
 
 ## Data
 
-Procurement data comes from the **Portal Nacional de Contratações Públicas (PNCP)**,
-<https://pncp.gov.br>. Licensing status is tracked in [DATA_LICENSES.md](DATA_LICENSES.md).
+- Procurement data from the **Portal Nacional de Contratações Públicas (PNCP)**,
+  <https://pncp.gov.br>.
+- Procurement, legacy (federal) and CATMAT/CATSER catalogue data from **Compras.gov.br —
+  dados abertos**, Ministério da Gestão e da Inovação em Serviços Públicos (MGI/Seges),
+  <https://dadosabertos.compras.gov.br> and <https://repositorio.dados.gov.br/seges/comprasgov/>.
+
+Licensing status is tracked in [DATA_LICENSES.md](DATA_LICENSES.md).

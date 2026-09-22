@@ -1,0 +1,25 @@
+{
+  "resultado": [
+    {
+      "codigoSecao": 1,
+      "nomeSecao": "SECAO SINTETICA",
+      "codigoDivisao": 11,
+      "nomeDivisao": "DIVISAO SINTETICA",
+      "codigoGrupo": 111,
+      "nomeGrupo": "GRUPO SINTETICO",
+      "codigoClasse": 1111,
+      "nomeClasse": "CLASSE SINTETICA",
+      "codigoSubclasse": null,
+      "nomeSubclasse": null,
+      "codigoServico": 25000,
+      "nomeServico": "MANUTENCAO SINTETICA DE EQUIPAMENTOS",
+      "codigoCpc": 1111,
+      "exclusivoCentralCompras": false,
+      "statusServico": true,
+      "dataHoraAtualizacao": "2021-10-16T09:09:59.689615"
+    }
+  ],
+  "totalRegistros": 1,
+  "totalPaginas": 1,
+  "paginasRestantes": 0
+}
