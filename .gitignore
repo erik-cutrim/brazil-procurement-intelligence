@@ -1,0 +1,33 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+/dist/
+/build/
+*.egg-info/
+
+# Node / Next.js (apps/web/.gitignore has the app-specific rules)
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Data: datasets and run outputs never go into Git
+/data/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

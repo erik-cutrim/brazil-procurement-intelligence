@@ -1,0 +1,17 @@
+# Stack gateway (Caddy container). Plain HTTP inside the compose network;
+# compose publishes it on 127.0.0.1 only. Public TLS is the host-level Caddy's
+# job and is not configured here (see docs/adr/0004-caddy-gateway-on-shared-vps.md).
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

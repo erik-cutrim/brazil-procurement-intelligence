@@ -1,0 +1,70 @@
+[project]
+name = "procurement-intel"
+version = "0.1.0"
+description = "Shared core library for Brazil Procurement Intelligence."
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.12.17,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = "==0.12.17"
+# Dependency cooldown: do not resolve registry releases younger than 7 days.
+# uv-build is exempt because it must match the pinned uv toolchain release.
+exclude-newer = "7 days"
+exclude-newer-package = { uv-build = false }
+
+[tool.uv.workspace]
+members = ["apps/api"]
+
+[tool.uv.sources]
+procurement-intel-api = { workspace = true }
+
+[dependency-groups]
+dev = [
+    # Workspace member installed for local development, tests and type checking.
+    "procurement-intel-api",
+    "httpx2>=2.13.0",
+    "mypy>=2.3.1",
+    "pytest>=9.1.1",
+    "ruff>=0.16.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "apps/api"]
+extend-exclude = ["apps/web"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "BLE", "S", "SIM", "C4", "PT", "RUF",
+    "ASYNC", "DTZ", "T20", "PTH", "RET", "TID",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+files = ["src", "tests", "apps/api/app", "apps/api/tests"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "apps/api/tests"]
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
+xfail_strict = true
+filterwarnings = [
+    "error",
+    # Raised inside starlette.testclient (third-party), not by project code.
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+]
