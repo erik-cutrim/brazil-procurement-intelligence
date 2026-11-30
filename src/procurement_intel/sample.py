@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from procurement_intel.gold.build import GoldManifest, build_gold_run
 from procurement_intel.ingestion.cnpj.bronze import ScanManifest, build_scan
 from procurement_intel.ingestion.cnpj.sample import SAMPLE_RELEASE, stage_sample_release
 from procurement_intel.ingestion.cnpj.scope import referenced_cnpjs
@@ -64,11 +65,14 @@ class FullSampleResult:
     runs: list[SampleRun]
     silver: SilverManifest | None
     cnpj_scan: ScanManifest | None = None
+    gold: GoldManifest | None = None
 
     @property
     def ok(self) -> bool:
         return (
             all(run.ok for run in self.runs)
+            and self.gold is not None
+            and self.gold.status is RunStatus.SUCCEEDED
             and self.cnpj_scan is not None
             and self.cnpj_scan.status is RunStatus.SUCCEEDED
             and self.silver is not None
@@ -215,4 +219,12 @@ def run_full_sample(
         ),
         wall_clock=lambda: SAMPLE_CLOCK,
     )
-    return FullSampleResult(runs=runs, silver=silver, cnpj_scan=scan)
+    if silver.status is not RunStatus.SUCCEEDED:
+        return FullSampleResult(runs=runs, silver=silver, cnpj_scan=scan)
+    gold = build_gold_run(
+        data_root,
+        run_id=SAMPLE_RUN_ID,
+        silver_run_id=silver.silver_run_id,
+        wall_clock=lambda: SAMPLE_CLOCK,
+    )
+    return FullSampleResult(runs=runs, silver=silver, cnpj_scan=scan, gold=gold)

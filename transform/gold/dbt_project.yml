@@ -1,0 +1,30 @@
+name: procurement_gold
+version: "1.0.0"
+config-version: 2
+profile: procurement_gold
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+clean-targets: ["target"]
+
+# Thresholds of the statistical signals (docs/methodology.md). They are review triggers,
+# not findings: changing one changes which rows are flagged, never a source fact.
+vars:
+  price_min_comparables: 5        # awards in the same comparable group, including this one
+  price_outlier_ratio: 3.0        # unit price / group median
+  price_robust_z: 3.5             # 0.6745 * (price - median) / MAD (Iglewicz & Hoaglin)
+  new_company_days: 180           # activity start this many days or fewer before the award
+  contract_over_award_ratio: 1.25 # contract global value / awarded total, same supplier
+  concentration_share: 0.5        # supplier share of a buyer's awarded total
+  concentration_min_awards: 5     # buyer awards needed before a share is meaningful
+
+models:
+  procurement_gold:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: external
+      +format: parquet

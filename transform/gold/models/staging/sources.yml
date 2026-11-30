@@ -1,0 +1,21 @@
+version: 2
+
+sources:
+  - name: silver
+    description: One promoted Silver run (canonical entities, Parquet written by Spark).
+    config:
+      meta:
+        external_location: >-
+          read_parquet('{{ env_var("SILVER_RUN_PATH") }}/entity={name}/*.parquet',
+          hive_partitioning = false)
+    tables:
+      - name: procurement
+      - name: procurement_item
+      - name: award_result
+      - name: contract
+      - name: supplier
+      - name: buyer
+      - name: catalog_item
+      - name: company
+      - name: establishment
+      - name: source_provenance

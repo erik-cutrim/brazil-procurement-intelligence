@@ -31,3 +31,8 @@ node_modules/
 .idea/
 .vscode/
 *.swp
+
+# dbt build output
+transform/gold/target/
+transform/gold/logs/
+transform/gold/dbt_packages/
