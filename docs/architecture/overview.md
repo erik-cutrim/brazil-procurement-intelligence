@@ -143,6 +143,13 @@ source_provenance ──► silver/_staging ──► gates ──► silver/run
                                              └──► quality/silver/run_id=<id>/report.json
 ```
 
+Schema version `silver-v2` carries the descriptive fields later stages search and
+aggregate on: the procurement object and complementary information, dispute mode, legal
+basis, price-registration flag, estimated and awarded totals and the proposal closing time;
+the buyer's municipality, IBGE code, sphere and power; the contract's object and type. They
+follow the same precedence as every shared field (PNCP first, Compras.gov.br fills nulls,
+differences reported as conflicts; texts are compared in normalized form).
+
 | Module (`src/procurement_intel/silver/`) | Responsibility |
 |---|---|
 | `schemas.py` | Silver schemas (`SCHEMA_VERSION`) |

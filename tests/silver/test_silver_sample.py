@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -130,11 +131,13 @@ def test_pncp_precedence_complement_and_conflict(sample_root: Path) -> None:
         p for p in table(sample_root, "procurement") if p["canonical_key"] == f"pncp:{CTRL}"
     )
     assert procurement["opening_at"] is not None  # PNCP null, filled by Compras
+    assert procurement["closing_at"] is not None  # likewise
     data = report(sample_root)
     assert data["non_identity_conflicts"]["by_entity_field"] == {
         "procurement_item.estimated_unit_price": 1
     }
     assert data["complementary_fills"] == {
+        "procurement.closing_at": 1,
         "procurement.opening_at": 1,
         "procurement_item.catalog_code": 1,
     }
@@ -289,3 +292,31 @@ def test_a_build_error_is_recorded_and_nothing_is_promoted(
     assert manifest.error_summary.category == "build_error"
     assert not (sample_root / "silver" / "run_id=boom").exists()
     assert report(sample_root, "boom")["status"] == "failed"
+
+
+def test_descriptive_fields_follow_source_precedence(sample_root: Path) -> None:
+    procurements = {p["canonical_key"]: p for p in table(sample_root, "procurement")}
+    merged = procurements[f"pncp:{CTRL}"]
+    assert merged["object_description"] == "Aquisição sintética de material de teste nº 12"
+    assert merged["estimated_total_value"] == Decimal("1200")
+    assert merged["awarded_total_value"] == Decimal("1150")
+    assert merged["dispute_mode_name"] == "Não se aplica"
+    # Equal amounts written differently by each source (1200 vs 1200.00) are not conflicts.
+    conflicts = pq.read_table(
+        sample_root / "quality" / "silver" / "run_id=sample" / "diagnostics" / "value_conflicts"
+    ).to_pylist()
+    assert not [
+        c
+        for c in conflicts
+        if c["canonical_key"] == f"pncp:{CTRL}" and c["field"] == "estimated_total_value"
+    ]
+    contracts = table(sample_root, "contract")
+    assert {c["object_description"] for c in contracts} == {
+        "Objeto sintético de contrato para testes"
+    }
+    buyers = {b["canonical_key"]: b for b in table(sample_root, "buyer")}
+    # Units seen in procurements carry their municipality; contract-only units do not.
+    assert buyers["unit:99000000000101:90011"]["municipality_name"] == "Brasília"
+    assert buyers["unit:99000000000101:90011"]["sphere_code"] == "M"
+    assert buyers["unit:99000000000101:90001"]["municipality_name"] is None
+    assert {b["ibge_code"] for k, b in buyers.items() if k.startswith("unit:")} == {"5300108"}

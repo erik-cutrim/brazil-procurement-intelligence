@@ -11,8 +11,12 @@ SILVER_ENTITIES: dict[str, str] = {
         "procurement_id string, canonical_key string, pncp_control_number string, "
         "source_system string, buyer_id string, procurement_number string, "
         "process_number string, modality_code bigint, modality_code_system string, "
-        "modality_name string, status string, publication_at timestamp_ntz, "
-        "opening_at timestamp_ntz, source_updated_at timestamp_ntz, source_url string, "
+        "modality_name string, status string, object_description string, "
+        "additional_info string, dispute_mode_name string, legal_basis_name string, "
+        "is_price_registration boolean, estimated_total_value decimal(38,10), "
+        "awarded_total_value decimal(38,10), publication_at timestamp_ntz, "
+        "opening_at timestamp_ntz, closing_at timestamp_ntz, "
+        "source_updated_at timestamp_ntz, source_url string, "
         "canonical_record_hash string, source_count int"
     ),
     "procurement_item": (
@@ -32,7 +36,8 @@ SILVER_ENTITIES: dict[str, str] = {
     "contract": (
         "contract_id string, canonical_key string, pncp_control_number string, "
         "procurement_id string, buyer_id string, supplier_id string, supplier_type string, "
-        "contract_number string, signed_at date, start_date date, end_date date, "
+        "contract_number string, contract_type_name string, object_description string, "
+        "signed_at date, start_date date, end_date date, "
         "initial_value decimal(38,10), global_value decimal(38,10), "
         "accumulated_value decimal(38,10), publication_at timestamp_ntz, "
         "source_updated_at timestamp_ntz, source_system string, canonical_record_hash string, "
@@ -44,7 +49,8 @@ SILVER_ENTITIES: dict[str, str] = {
     ),
     "buyer": (
         "buyer_id string, canonical_key string, entity_cnpj string, entity_name string, "
-        "unit_code string, unit_name string, uf string, source_system string, "
+        "unit_code string, unit_name string, uf string, municipality_name string, "
+        "ibge_code string, sphere_code string, power_code string, source_system string, "
         "canonical_record_hash string, source_count int"
     ),
     "catalog_item": (

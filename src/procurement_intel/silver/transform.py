@@ -312,8 +312,16 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         "modality_code_system",
         "modality_name",
         "status",
+        "object_description",
+        "additional_info",
+        "dispute_mode_name",
+        "legal_basis_name",
+        "is_price_registration",
+        "estimated_total_value",
+        "awarded_total_value",
         "publication_at",
         "opening_at",
+        "closing_at",
         "source_url",
     ]
     pncp_proc_c = pncp_proc.select(
@@ -329,8 +337,16 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         F.lit("pncp").alias("modality_code_system"),
         F.col("modalidadeNome").alias("modality_name"),
         F.col("situacaoCompraNome").alias("status"),
+        _blank_null(F.col("objetoCompra")).alias("object_description"),
+        _blank_null(F.col("informacaoComplementar")).alias("additional_info"),
+        F.col("modoDisputaNome").alias("dispute_mode_name"),
+        F.col("amparoLegal_nome").alias("legal_basis_name"),
+        F.col("srp").alias("is_price_registration"),
+        F.col("valorTotalEstimado").alias("estimated_total_value"),
+        F.col("valorTotalHomologado").alias("awarded_total_value"),
         F.col("dataPublicacaoPncp").alias("publication_at"),
         F.col("dataAberturaProposta").alias("opening_at"),
+        F.col("dataEncerramentoProposta").alias("closing_at"),
         F.concat(
             F.lit("https://pncp.gov.br/api/consulta/v1/orgaos/"),
             "orgaoEntidade_cnpj",
@@ -360,8 +376,16 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         F.when(F.col("modalidadeIdPncp").isNotNull(), F.lit("pncp")).alias("modality_code_system"),
         F.col("modalidadeNome").alias("modality_name"),
         F.col("situacaoCompraNomePncp").alias("status"),
+        _blank_null(F.col("objetoCompra")).alias("object_description"),
+        _blank_null(F.col("informacaoComplementar")).alias("additional_info"),
+        F.col("modoDisputaNomePncp").alias("dispute_mode_name"),
+        F.col("amparoLegalNome").alias("legal_basis_name"),
+        F.col("srp").alias("is_price_registration"),
+        F.col("valorTotalEstimado").alias("estimated_total_value"),
+        F.col("valorTotalHomologado").alias("awarded_total_value"),
         F.col("dataPublicacaoPncp").alias("publication_at"),
         F.col("dataAberturaPropostaPncp").alias("opening_at"),
+        F.col("dataEncerramentoPropostaPncp").alias("closing_at"),
         F.concat(
             F.lit(
                 f"{COMPRAS_BASE}/modulo-contratacoes/1.1_consultarContratacoes_PNCP_14133_Id"
@@ -383,8 +407,17 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         F.lit("siasg_legacy").alias("modality_code_system"),
         F.col("nome_modalidade").alias("modality_name"),
         F.col("situacao_aviso").alias("status"),
+        _blank_null(F.col("objeto")).alias("object_description"),
+        # informacoes_gerais is kept only in source_extra_json (not modelled in Bronze).
+        F.lit(None).cast("string").alias("additional_info"),
+        F.lit(None).cast("string").alias("dispute_mode_name"),
+        F.lit(None).cast("string").alias("legal_basis_name"),
+        F.lit(None).cast("boolean").alias("is_price_registration"),
+        F.col("valor_estimado_total").alias("estimated_total_value"),
+        F.col("valor_homologado_total").alias("awarded_total_value"),
         F.col("data_publicacao").cast("timestamp_ntz").alias("publication_at"),
         F.col("data_abertura_proposta").cast("timestamp_ntz").alias("opening_at"),
+        F.lit(None).cast("timestamp_ntz").alias("closing_at"),
         F.concat(
             F.lit(f"{COMPRAS_BASE}/modulo-legado/1.1_consultarLicitacao_Id?id_compra="),
             "id_compra",
@@ -402,6 +435,10 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
             "process_number": F.upper(F.trim(F.col("process_number"))),
             "modality_name": normalize_text(F.col("modality_name")),
             "status": normalize_text(F.col("status")),
+            "object_description": normalize_text(F.col("object_description")),
+            "additional_info": normalize_text(F.col("additional_info")),
+            "dispute_mode_name": normalize_text(F.col("dispute_mode_name")),
+            "legal_basis_name": normalize_text(F.col("legal_basis_name")),
             # Each source has its own record URL by nature: not a conflict.
             "source_url": F.lit(0),
         },
@@ -717,6 +754,8 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         supplier_key(contract_type, F.col("niFornecedor")).alias("supplier_key"),
         F.coalesce(contract_type, F.lit("UNKNOWN")).alias("supplier_type"),
         F.col("numeroContratoEmpenho").alias("contract_number"),
+        F.col("tipoContrato_nome").alias("contract_type_name"),
+        _blank_null(F.col("objetoContrato")).alias("object_description"),
         F.col("dataAssinatura").alias("signed_at"),
         F.col("dataVigenciaInicio").alias("start_date"),
         F.col("dataVigenciaFim").alias("end_date"),
@@ -775,6 +814,10 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
             _blank_null(F.col("unidadeOrgao_codigoUnidade")).alias("unit_code"),
             F.col("unidadeOrgao_nomeUnidade").alias("unit_name"),
             F.col("unidadeOrgao_ufSigla").alias("uf"),
+            F.col("unidadeOrgao_municipioNome").alias("municipality_name"),
+            _blank_null(F.col("unidadeOrgao_codigoIbge")).alias("ibge_code"),
+            F.col("orgaoEntidade_esferaId").alias("sphere_code"),
+            F.col("orgaoEntidade_poderId").alias("power_code"),
             _prov(PNCP, "procurements").alias("prov"),
         )
         .unionByName(
@@ -788,6 +831,10 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
                 _blank_null(F.col("unidadeOrgao_codigoUnidade")).alias("unit_code"),
                 F.lit(None).cast("string").alias("unit_name"),
                 F.col("unidadeOrgao_ufSigla").alias("uf"),
+                F.lit(None).cast("string").alias("municipality_name"),
+                _blank_null(F.col("unidadeOrgao_codigoIbge")).alias("ibge_code"),
+                F.lit(None).cast("string").alias("sphere_code"),
+                F.lit(None).cast("string").alias("power_code"),
                 _prov(PNCP, "contracts").alias("prov"),
             )
         )
@@ -802,6 +849,10 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
                 _blank_null(F.col("unidadeOrgaoCodigoUnidade")).alias("unit_code"),
                 F.col("unidadeOrgaoNomeUnidade").alias("unit_name"),
                 F.col("unidadeOrgaoUfSigla").alias("uf"),
+                F.col("unidadeOrgaoMunicipioNome").alias("municipality_name"),
+                F.col("unidadeOrgaoCodigoIbge").cast("string").alias("ibge_code"),
+                F.col("orgaoEntidadeEsferaId").alias("sphere_code"),
+                F.col("orgaoEntidadePoderId").alias("power_code"),
                 _prov(COMPRASGOV, "modern_procurements", access).alias("prov"),
             )
         )
@@ -816,6 +867,11 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
                 F.col("uasg").cast("string").alias("unit_code"),
                 F.lit(None).cast("string").alias("unit_name"),
                 F.lit(None).cast("string").alias("uf"),
+                # codigo_municipio_uasg is not documented as an IBGE code: not mapped.
+                F.lit(None).cast("string").alias("municipality_name"),
+                F.lit(None).cast("string").alias("ibge_code"),
+                F.lit(None).cast("string").alias("sphere_code"),
+                F.lit(None).cast("string").alias("power_code"),
                 _prov(COMPRASGOV, "legacy_procurements", access).alias("prov"),
             )
         )
@@ -830,6 +886,10 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
             "unit_code": F.col("unit_code"),
             "unit_name": F.col("unit_name"),
             "uf": F.col("uf"),
+            "municipality_name": F.col("municipality_name"),
+            "ibge_code": F.col("ibge_code"),
+            "sphere_code": F.col("sphere_code"),
+            "power_code": F.col("power_code"),
         },
         "buyer",
     )
