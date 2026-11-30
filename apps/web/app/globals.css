@@ -1,15 +1,519 @@
+/* Tokens. Paper and ink of a public office: cool recycled paper, blue-black ink, and the
+   violet of the rubber stamp as the single accent (signals only). */
 :root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+  --paper: #eef0ea;
+  --sheet: #f8f9f5;
+  --ink: #1d2433;
+  --ink-soft: #5a6273;
+  --rule: #c9cdc2;
+  --stamp: #5b3e96;
+  --stamp-wash: #ebe5f5;
+  --high: #a1271f;
+  --medium: #8a5a00;
+  --link: #24427a;
+  --focus: #5b3e96;
+
+  --step--1: 0.875rem;
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-2: 1.6rem;
+  --step-3: 2.25rem;
+  --step-4: 3.2rem;
+
+  --measure: 68ch;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-archivo), system-ui, sans-serif;
+  font-size: 100%;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.15;
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-size: var(--step-3);
+}
+
+h2 {
+  font-size: var(--step-1);
+  font-stretch: 112%;
+}
+
+h3 {
+  font-size: var(--step-0);
+}
+
+p {
+  margin: 0;
+  max-width: var(--measure);
+}
+
+.skip {
+  position: absolute;
+  left: -999px;
+}
+
+.skip:focus {
+  left: var(--gutter);
+  top: 0.5rem;
+  background: var(--sheet);
+  padding: 0.5rem 0.75rem;
+  z-index: 10;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/* ---------------------------------------------------------------- masthead */
+.masthead {
+  border-bottom: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.masthead .wrap {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-top: 0.9rem;
+  padding-bottom: 0.9rem;
+}
+
+.brand {
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 700;
+  font-stretch: 125%;
+  letter-spacing: -0.02em;
+  font-size: var(--step-1);
+}
+
+.brand span {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.nav {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  font-size: var(--step--1);
+}
+
+.nav a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.nav a:hover {
+  text-decoration: underline;
 }
 
 main {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 3rem 1rem;
+  flex: 1;
+  padding: 2.5rem 0 4rem;
+}
+
+.footer {
+  border-top: 1px solid var(--rule);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  padding: 1.5rem 0 2.5rem;
+}
+
+.footer .wrap {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* ---------------------------------------------------------------- dossier layout
+   A form sheet: a narrow column of field names, a wide column of values. */
+.sheet {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr);
+  gap: 0.5rem 2rem;
+  padding: 1.75rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.section > h2 {
+  font-size: var(--step-0);
+  font-stretch: 100%;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: 0.35rem 1.5rem;
+  margin: 0;
+}
+
+.fields dt {
+  color: var(--ink-soft);
+}
+
+.fields dd {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .section,
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fields dd {
+    margin-bottom: 0.5rem;
+  }
+}
+
+/* ---------------------------------------------------------------- protocol number
+   The PNCP control number set wide, as the protocol of the case. */
+.protocol {
+  font-stretch: 125%;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: var(--step-1);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- stamp (signals) */
+.stamp {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  border: 2px solid currentColor;
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 3px;
+  padding: 0.25rem 0.6rem;
+  color: var(--stamp);
+  transform: rotate(-2deg);
+  font-weight: 700;
+  font-stretch: 112%;
+  line-height: 1.2;
+  font-size: var(--step--1);
+  background: color-mix(in srgb, var(--stamp-wash) 60%, transparent);
+  white-space: nowrap;
+}
+
+.stamp small {
+  font-weight: 500;
+  font-stretch: 100%;
+}
+
+.stamp[data-severity="high"] {
+  color: var(--high);
+}
+
+.stamp[data-severity="medium"] {
+  color: var(--medium);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stamp-land {
+    animation: land 420ms cubic-bezier(0.2, 0.9, 0.25, 1.2) both;
+  }
+
+  @keyframes land {
+    from {
+      transform: rotate(-6deg) scale(1.25);
+      opacity: 0;
+    }
+
+    to {
+      transform: rotate(-2deg) scale(1);
+      opacity: 1;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- record lists */
+.records {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.records > li {
+  border-top: 1px solid var(--rule);
+  padding: 1.1rem 0;
+}
+
+.records > li:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.35rem 1.5rem;
+  align-items: start;
+}
+
+.record h3 {
+  font-size: var(--step-0);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.record h3 a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.record h3 a:hover {
+  text-decoration: underline;
+}
+
+.meta {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.amount {
+  text-align: right;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--ink-soft);
+}
+
+/* ---------------------------------------------------------------- search field */
+.search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0;
+  max-width: 48rem;
+}
+
+.search input[type="search"] {
+  font: inherit;
+  font-size: var(--step-1);
+  padding: 0.8rem 1rem;
+  border: 2px solid var(--ink);
+  border-right: 0;
+  border-radius: 2px 0 0 2px;
+  background: var(--sheet);
+  color: var(--ink);
+  min-width: 0;
+}
+
+.button {
+  font: inherit;
+  font-weight: 650;
+  padding: 0.8rem 1.4rem;
+  border: 2px solid var(--ink);
+  border-radius: 0 2px 2px 0;
+  background: var(--ink);
+  color: var(--sheet);
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--link);
+  border-color: var(--link);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1rem;
+  font-size: var(--step--1);
+  align-items: end;
+}
+
+.filters label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--ink-soft);
+}
+
+.filters select {
+  font: inherit;
+  color: var(--ink);
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--ink-soft);
+  border-radius: 2px;
+  background: var(--sheet);
+  max-width: 18rem;
+}
+
+.filters fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  gap: 0.75rem;
+}
+
+.filters legend {
+  color: var(--ink-soft);
+  margin-bottom: 0.25rem;
+}
+
+/* ---------------------------------------------------------------- tables */
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--step--1);
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.55rem 0.75rem 0.55rem 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+th {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+td.num,
+th.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- bars */
+.bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+  font-size: var(--step--1);
+}
+
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 16rem) minmax(0, 1fr) 4.5rem;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.bars .bar {
+  height: 0.7rem;
+  background: var(--ink);
+  min-width: 2px;
+}
+
+.bars .value {
+  text-align: right;
+}
+
+@media (max-width: 560px) {
+  .bars li {
+    grid-template-columns: minmax(0, 1fr) 4rem;
+  }
+
+  .bars .track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+.note {
+  border-left: 3px solid var(--stamp);
+  padding: 0.6rem 0 0.6rem 1rem;
+  color: var(--ink);
+  max-width: var(--measure);
+}
+
+.hash {
+  font-size: 0.8em;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+}
+
+.pill {
+  display: inline-block;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 0 0.55rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.stack > * + * {
+  margin-top: 1rem;
+}
+
+.stack-lg > * + * {
+  margin-top: 2.5rem;
+}
+
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--ink);
+}
+
+.records .stack > * + * {
+  margin-top: 0.3rem;
 }
