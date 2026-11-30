@@ -26,6 +26,10 @@ from typing import Any, Literal
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field
 
+from procurement_intel.ingestion.cnpj import SOURCE as CNPJ
+from procurement_intel.ingestion.cnpj.bronze import ScanManifest, load_scan
+from procurement_intel.ingestion.cnpj.bronze import bronze_schema as cnpj_schema
+from procurement_intel.ingestion.cnpj.layout import DATASETS as CNPJ_DATASETS
 from procurement_intel.ingestion.comprasgov import SOURCE as COMPRASGOV
 from procurement_intel.ingestion.comprasgov.bronze import ENTITIES as COMPRAS_ENTITIES
 from procurement_intel.ingestion.comprasgov.bronze import bronze_schema as compras_schema
@@ -48,6 +52,7 @@ logger = logging.getLogger(__name__)
 BRONZE_SCHEMAS = {
     **{(PNCP, entity): pncp_schema(entity) for entity in PNCP_ENTITIES},
     **{(COMPRASGOV, entity): compras_schema(entity) for entity in COMPRAS_ENTITIES},
+    **{(CNPJ, dataset.entity): cnpj_schema(dataset) for dataset in CNPJ_DATASETS},
 }
 
 
@@ -85,6 +90,7 @@ class SilverRequest:
     run_id: str
     inputs: Sequence[tuple[str, str]]
     sample: bool = False
+    cnpj_scan: str | None = None  # registry scan joined into company/establishment
 
 
 def silver_root(data_root: Path) -> Path:
@@ -145,6 +151,43 @@ def _input_record(run: InputRun) -> dict[str, Any]:
     }
 
 
+def _registry_input(data_root: Path, scan_id: str | None, *, sample: bool) -> ScanManifest | None:
+    """The CNPJ scan this build reads, vetted like any input (no partial or mixed use)."""
+    if scan_id is None:
+        return None
+    scan = load_scan(data_root, scan_id)
+    if scan is None:
+        raise IneligibleInputError(f"cnpj:{scan_id}: no manifest")
+    problems = []
+    if scan.status is not RunStatus.SUCCEEDED:
+        problems.append(f"scan is {scan.status.value}")
+    if (scan.mode == "sample") != sample:
+        problems.append(
+            f"a {scan.mode} scan cannot feed a {'sample' if sample else 'production'} build"
+        )
+    if problems:
+        raise IneligibleInputError(f"cnpj:{scan_id}: {'; '.join(problems)}")
+    return scan
+
+
+def _registry_record(scan: ScanManifest) -> dict[str, Any]:
+    return {
+        "source": CNPJ,
+        "run_id": scan.scan_id,
+        "stream": "registry",
+        "mode": scan.mode,
+        "scope": "referenced_cnpjs",
+        "release": scan.release,
+        "scope_digest": scan.scope_digest,
+        "coverage": scan.coverage.model_dump() if scan.coverage else None,
+        "quarantine_rows": scan.quarantine_rows,
+        "bronze_files": {
+            entity: [{"path": p, "sha256": h} for p, h in sorted(output.files.items())]
+            for entity, output in sorted(scan.outputs.items())
+        },
+    }
+
+
 def _catalog_complete(runs: Sequence[InputRun], *, sample: bool) -> dict[str, bool]:
     """A kind is declared complete only by a production, full-scope snapshot."""
     complete = {}
@@ -185,11 +228,14 @@ def build_silver_run(
     }
     try:
         runs = resolve_inputs(data_root, request.inputs, sample=request.sample)
+        registry = _registry_input(data_root, request.cnpj_scan, sample=request.sample)
     except IneligibleInputError as exc:
         return _finish_failed(
             data_root, manifest, report, "inputs_eligible", str(exc), wall_clock=wall_clock
         )
     manifest.inputs = [_input_record(run) for run in runs]
+    if registry is not None:
+        manifest.inputs.append(_registry_record(registry))
     report["inputs"] = manifest.inputs
 
     # Spark is imported here so that the ingestion CLI never needs a JVM.
@@ -216,12 +262,16 @@ def build_silver_run(
             bronze: dict[tuple[str, str], DataFrame] = {}
             for (source, entity), schema in BRONZE_SCHEMAS.items():
                 ddl = spark_ddl(schema)
-                paths = [
-                    str(data_root / path)
-                    for run in runs
-                    if run.source == source
-                    for path, _ in run.bronze.get(entity, [])
-                ]
+                if source == CNPJ:
+                    output = registry.outputs.get(entity) if registry else None
+                    paths = [str(data_root / p) for p in sorted(output.files)] if output else []
+                else:
+                    paths = [
+                        str(data_root / path)
+                        for run in runs
+                        if run.source == source
+                        for path, _ in run.bronze.get(entity, [])
+                    ]
                 bronze[(source, entity)] = (
                     spark.read.schema(ddl).parquet(*paths)
                     if paths
@@ -274,7 +324,10 @@ def build_silver_run(
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
-    gates.insert(0, Gate("inputs_eligible", True, f"{len(runs)} eligible input runs"))
+    registry_note = f" + cnpj:{registry.scan_id}" if registry else " (no CNPJ registry scan)"
+    gates.insert(
+        0, Gate("inputs_eligible", True, f"{len(runs)} eligible input runs{registry_note}")
+    )
     quarantine = {run.label: run.quarantine_rows for run in runs}
     failed = [g.name for g in gates if not g.passed and g.severity == "gate"]
     report.update(metrics)

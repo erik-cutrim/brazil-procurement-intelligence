@@ -63,6 +63,26 @@ SILVER_ENTITIES: dict[str, str] = {
         "source_updated_at timestamp_ntz, source_system string, canonical_record_hash string, "
         "source_count int"
     ),
+    "company": (
+        "company_id string, canonical_key string, cnpj_root string, legal_name string, "
+        "legal_nature_code string, legal_nature_name string, "
+        "is_individual_entrepreneur boolean, company_size_code string, company_size string, "
+        "share_capital decimal(18,2), simples_opt_in boolean, simples_since date, "
+        "simples_until date, mei_opt_in boolean, mei_since date, mei_until date, "
+        "registry_release string, source_system string, canonical_record_hash string, "
+        "source_count int"
+    ),
+    "establishment": (
+        "establishment_id string, canonical_key string, cnpj string, cnpj_root string, "
+        "company_id string, is_head_office boolean, trade_name string, "
+        "registration_status_code string, registration_status string, "
+        "registration_status_date date, registration_status_reason string, "
+        "activity_start_date date, main_cnae_code string, main_cnae_description string, "
+        "secondary_cnae_codes string, uf string, municipality_code_rfb string, "
+        "municipality_name string, special_situation string, special_situation_date date, "
+        "registry_release string, source_system string, canonical_record_hash string, "
+        "source_count int"
+    ),
     "source_provenance": (
         "entity_type string, canonical_id string, canonical_key string, source_system string, "
         "source_entity string, source_key string, source_record_hash string, "
@@ -81,6 +101,8 @@ ID_COLUMNS: dict[str, str] = {
     "supplier": "supplier_id",
     "buyer": "buyer_id",
     "catalog_item": "catalog_item_id",
+    "company": "company_id",
+    "establishment": "establishment_id",
 }
 
 PROVENANCE_REQUIRED = (

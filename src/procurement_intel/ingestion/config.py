@@ -45,6 +45,12 @@ class IngestionSettings(BaseSettings):
     # query horizon only: the watermark moves no further than the newest day with records.
     comprasgov_publication_lag_days: int = Field(default=8, ge=1, le=60)
 
+    # Receita Federal's public share of the CNPJ open data (WebDAV; verified 2026-11-30).
+    cnpj_share_url: str = (
+        "https://arquivos.receitafederal.gov.br/public.php/dav/files/"
+        "gn672Ad4CF8N6TK/Dados/Cadastros/CNPJ"
+    )
+
     http_user_agent: str = DEFAULT_USER_AGENT
     http_connect_timeout_seconds: float = Field(default=10.0, gt=0)
     http_read_timeout_seconds: float = Field(default=60.0, gt=0)
@@ -55,6 +61,14 @@ class IngestionSettings(BaseSettings):
     http_retry_after_max_seconds: float = Field(default=300.0, ge=0)
     http_max_concurrency: int = Field(default=2, ge=1, le=8)
     http_min_interval_seconds: float = Field(default=0.5, ge=0)
+
+    @field_validator("cnpj_share_url")
+    @classmethod
+    def _official_share(cls, value: str) -> str:
+        parts = urlsplit(value)
+        if parts.scheme != "https" or parts.hostname != "arquivos.receitafederal.gov.br":
+            raise ValueError("CNPJ releases are read only from Receita Federal's share over HTTPS")
+        return value.rstrip("/")
 
     @field_validator("comprasgov_base_url")
     @classmethod

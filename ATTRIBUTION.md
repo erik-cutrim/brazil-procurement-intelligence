@@ -45,4 +45,8 @@ Third-party software used directly by the project (Stages 1–3). Exact versions
   dados abertos**, Ministério da Gestão e da Inovação em Serviços Públicos (MGI/Seges),
   <https://dadosabertos.compras.gov.br> and <https://repositorio.dados.gov.br/seges/comprasgov/>.
 
+- Company register data from the **Cadastro Nacional da Pessoa Jurídica (CNPJ) — dados
+  abertos**, Receita Federal do Brasil, <https://arquivos.receitafederal.gov.br> (public share
+  "Dados/Cadastros/CNPJ").
+
 Licensing status is tracked in [DATA_LICENSES.md](DATA_LICENSES.md).

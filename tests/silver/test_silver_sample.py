@@ -189,7 +189,8 @@ def test_contracts_come_from_pncp_only(sample_root: Path) -> None:
 
 def test_same_inputs_give_the_same_logical_dataset(sample_root: Path) -> None:
     rerun = build_silver_run(
-        sample_root, SilverRequest(run_id="sample-rerun", inputs=SAMPLE_INPUTS, sample=True)
+        sample_root,
+        SilverRequest(run_id="sample-rerun", inputs=SAMPLE_INPUTS, sample=True, cnpj_scan="sample"),
     )
     assert rerun.status is RunStatus.SUCCEEDED
     first = load_manifest(sample_root, "sample")

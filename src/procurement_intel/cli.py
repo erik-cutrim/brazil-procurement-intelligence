@@ -13,6 +13,11 @@ Sources (Raw, then Bronze):
     procintel bronze pncp|compras    --run-id ID
     procintel quality check          --run-id ID [--source pncp|comprasgov]
 
+CNPJ registry (Receita Federal open data, monthly releases):
+    procintel ingest cnpj  [--release YYYY-MM]        latest release by default; resumable
+    procintel bronze cnpj  --release YYYY-MM [--scan-id ID] [--input SOURCE:RUN_ID ...]
+        Scan the release for the CNPJs the procurement runs reference (all eligible by default).
+
 Silver (local Spark, batch):
     procintel silver build   (--input SOURCE:RUN_ID ... | --all-eligible) [--run-id ID]
     procintel silver quality --run-id ID
@@ -118,6 +123,10 @@ def _parser() -> argparse.ArgumentParser:
         help="bounded federal legacy slice: licitações (pertence14133=false) and their items",
     )
     _window_options(legacy, incremental=False)
+    cnpj = ingest_sources.add_parser(
+        "cnpj", help="Receita Federal CNPJ open data: one monthly release into Raw (resumable)"
+    )
+    cnpj.add_argument("--release", help="YYYY-MM (default: the latest on the share)")
     catalog = ingest_sources.add_parser(
         "compras-catalog",
         help="CATMAT/CATSER item catalogue snapshot (versioned; never part of a procurement run)",
@@ -163,6 +172,19 @@ def _parser() -> argparse.ArgumentParser:
     bronze_sources = bronze.add_subparsers(dest="source", required=True)
     bronze_sources.add_parser("pncp").add_argument("--run-id", required=True)
     bronze_sources.add_parser("compras").add_argument("--run-id", required=True)
+    cnpj_bronze = bronze_sources.add_parser(
+        "cnpj", help="scan a CNPJ release for the CNPJs referenced by procurement runs"
+    )
+    cnpj_bronze.add_argument("--release", required=True, help="YYYY-MM (downloaded)")
+    cnpj_bronze.add_argument("--scan-id", help="name the scan (default: generated)")
+    cnpj_bronze.add_argument(
+        "--input",
+        dest="inputs",
+        action="append",
+        default=[],
+        metavar="SOURCE:RUN_ID",
+        help="procurement run defining the scope (repeatable; default: every eligible run)",
+    )
 
     quality = commands.add_parser("quality", help="data checks")
     quality_commands = quality.add_subparsers(dest="action", required=True)
@@ -177,6 +199,9 @@ def _parser() -> argparse.ArgumentParser:
         help="integrate eligible Bronze runs into a Silver run (promoted only if gates pass)",
     )
     build.add_argument("--run-id", help="name the Silver run (default: generated)")
+    build.add_argument(
+        "--cnpj-scan", help="CNPJ registry scan to join (company and establishment entities)"
+    )
     inputs = build.add_mutually_exclusive_group(required=True)
     inputs.add_argument(
         "--input",
@@ -205,6 +230,7 @@ def _parser() -> argparse.ArgumentParser:
         "--compras-fixtures", type=Path, default=Path("tests/fixtures/comprasgov/sample")
     )
     sample.add_argument("--compras-csv", type=Path, default=Path("tests/fixtures/comprasgov/csv"))
+    sample.add_argument("--cnpj-fixtures", type=Path, default=Path("tests/fixtures/cnpj/sample"))
     sample.add_argument("--data-root", type=Path, default=Path("data/sample"))
     return parser
 
@@ -413,6 +439,77 @@ def _import_compras_csv(args: argparse.Namespace) -> int:
     return 0 if manifest.status.value == "succeeded" else 1
 
 
+def _share_client(settings: Any) -> Any:
+    from procurement_intel.ingestion.cnpj.share import ShareClient
+    from procurement_intel.ingestion.http import RetryPolicy
+
+    return ShareClient(
+        settings.cnpj_share_url,
+        user_agent=settings.http_user_agent,
+        connect_timeout=settings.http_connect_timeout_seconds,
+        read_timeout=settings.http_read_timeout_seconds,
+        retry=RetryPolicy(
+            max_attempts=settings.http_max_attempts,
+            backoff_base_seconds=settings.http_backoff_base_seconds,
+            backoff_max_seconds=settings.http_backoff_max_seconds,
+        ),
+    )
+
+
+def _ingest_cnpj(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.cnpj.pipeline import ingest_release
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.run import RunStatus
+
+    settings = IngestionSettings()
+    with _share_client(settings) as client:
+        manifest = ingest_release(settings.data_root, client, args.release)
+    _emit(
+        {
+            "release": manifest.release,
+            "status": manifest.status.value,
+            "downloaded": manifest.downloaded,
+            "reused": manifest.reused,
+            "bytes": sum(f.size for f in manifest.files.values()),
+            "error": manifest.error_summary.model_dump() if manifest.error_summary else None,
+        }
+    )
+    return 0 if manifest.status is RunStatus.SUCCEEDED else 1
+
+
+def _bronze_cnpj(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.cnpj import SOURCE
+    from procurement_intel.ingestion.cnpj.bronze import build_scan
+    from procurement_intel.ingestion.cnpj.scope import referenced_cnpjs
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.http import utc_now
+    from procurement_intel.ingestion.run import RunStatus, new_run_id
+    from procurement_intel.silver.inputs import discover_eligible, parse_input, resolve_inputs
+
+    data_root = IngestionSettings().data_root
+    specs = (
+        [parse_input(spec) for spec in args.inputs]
+        if args.inputs
+        else discover_eligible(data_root)[0]
+    )
+    runs = resolve_inputs(data_root, specs, sample=False)
+    files = [
+        (run.source, entity, path)
+        for run in runs
+        for entity, refs in run.bronze.items()
+        for path, _ in refs
+    ]
+    manifest = build_scan(
+        data_root,
+        scan_id=args.scan_id or new_run_id(SOURCE, utc_now()),
+        release=args.release,
+        scope=referenced_cnpjs(data_root, files),
+        inputs=[run.label for run in runs],
+    )
+    _emit(manifest.model_dump(mode="json", exclude={"files"}))
+    return 0 if manifest.status is RunStatus.SUCCEEDED else 1
+
+
 def _bronze_summary(manifest: Any) -> int:
     _emit(
         {
@@ -498,7 +595,11 @@ def _silver_build(args: argparse.Namespace) -> int:
         extra["skipped_inputs"] = skipped
     else:
         inputs = [parse_input(spec) for spec in args.inputs]
-    request = SilverRequest(run_id=args.run_id or new_run_id("silver", utc_now()), inputs=inputs)
+    request = SilverRequest(
+        run_id=args.run_id or new_run_id("silver", utc_now()),
+        inputs=inputs,
+        cnpj_scan=args.cnpj_scan,
+    )
     return _silver_summary(data_root, build_silver_run(data_root, request), extra)
 
 
@@ -551,6 +652,7 @@ def _pipeline_sample(args: argparse.Namespace) -> int:
         compras_fixtures=args.compras_fixtures,
         compras_csv=args.compras_csv,
         data_root=args.data_root,
+        cnpj_fixtures=args.cnpj_fixtures,
     )
     silver = result.silver
     _emit(
@@ -570,6 +672,16 @@ def _pipeline_sample(args: argparse.Namespace) -> int:
                 }
                 for run in result.runs
             ],
+            "cnpj_scan": None
+            if result.cnpj_scan is None
+            else {
+                "scan_id": result.cnpj_scan.scan_id,
+                "status": result.cnpj_scan.status.value,
+                "coverage": result.cnpj_scan.coverage.model_dump()
+                if result.cnpj_scan.coverage
+                else None,
+                "quarantine_rows": result.cnpj_scan.quarantine_rows,
+            },
             "silver": None
             if silver is None
             else {
@@ -590,9 +702,11 @@ HANDLERS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("ingest", "compras"): _ingest_compras,
     ("ingest", "compras-legacy"): _ingest_compras_legacy,
     ("ingest", "compras-catalog"): _ingest_compras_catalog,
+    ("ingest", "cnpj"): _ingest_cnpj,
     ("import", "compras-csv"): _import_compras_csv,
     ("bronze", "pncp"): _bronze_pncp,
     ("bronze", "compras"): _bronze_compras,
+    ("bronze", "cnpj"): _bronze_cnpj,
     ("quality", "check"): _quality_check,
     ("silver", "build"): _silver_build,
     ("silver", "quality"): _silver_quality,

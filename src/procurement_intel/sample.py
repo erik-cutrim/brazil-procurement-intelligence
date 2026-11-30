@@ -18,6 +18,9 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from procurement_intel.ingestion.cnpj.bronze import ScanManifest, build_scan
+from procurement_intel.ingestion.cnpj.sample import SAMPLE_RELEASE, stage_sample_release
+from procurement_intel.ingestion.cnpj.scope import referenced_cnpjs
 from procurement_intel.ingestion.comprasgov import SOURCE as COMPRASGOV
 from procurement_intel.ingestion.comprasgov.bronze import build_bronze as build_compras_bronze
 from procurement_intel.ingestion.comprasgov.csv_import import CsvImportRequest, import_csv
@@ -60,11 +63,14 @@ class SampleRun:
 class FullSampleResult:
     runs: list[SampleRun]
     silver: SilverManifest | None
+    cnpj_scan: ScanManifest | None = None
 
     @property
     def ok(self) -> bool:
         return (
             all(run.ok for run in self.runs)
+            and self.cnpj_scan is not None
+            and self.cnpj_scan.status is RunStatus.SUCCEEDED
             and self.silver is not None
             and self.silver.status is RunStatus.SUCCEEDED
         )
@@ -158,6 +164,7 @@ def run_full_sample(
     compras_fixtures: Path,
     compras_csv: Path,
     data_root: Path,
+    cnpj_fixtures: Path,
 ) -> FullSampleResult:
     pncp = run_sample(pncp_fixtures, data_root)  # prepares (and owns) the sample data root
     runs = [SampleRun(PNCP, pncp.manifest, pncp.checks)]
@@ -176,13 +183,36 @@ def run_full_sample(
         runs.append(SampleRun(COMPRASGOV, manifest, check_compras(data_root, manifest.run_id)))
     if not all(run.ok for run in runs):
         return FullSampleResult(runs=runs, silver=None)
+    # CNPJ registry: a synthetic release, scanned for the CNPJs the sample runs reference.
+    stage_sample_release(cnpj_fixtures, data_root)
+    scope = referenced_cnpjs(
+        data_root,
+        [
+            (run.source, ref.entity, ref.path)
+            for run in runs
+            for ref in run.manifest.bronze_artifacts
+            if ref.entity
+        ],
+    )
+    scan = build_scan(
+        data_root,
+        scan_id=SAMPLE_RUN_ID,
+        release=SAMPLE_RELEASE,
+        scope=scope,
+        inputs=[f"{run.source}:{run.manifest.run_id}" for run in runs],
+        sample=True,
+        wall_clock=lambda: SAMPLE_CLOCK,
+    )
+    if scan.status is not RunStatus.SUCCEEDED:
+        return FullSampleResult(runs=runs, silver=None, cnpj_scan=scan)
     silver = build_silver_run(
         data_root,
         SilverRequest(
             run_id=SAMPLE_RUN_ID,
             inputs=[(run.source, run.manifest.run_id) for run in runs],
             sample=True,
+            cnpj_scan=scan.scan_id,
         ),
         wall_clock=lambda: SAMPLE_CLOCK,
     )
-    return FullSampleResult(runs=runs, silver=silver)
+    return FullSampleResult(runs=runs, silver=silver, cnpj_scan=scan)
