@@ -30,7 +30,7 @@ KIND ?= material
 .PHONY: help bootstrap env lint format test web-build build serve stop ps logs smoke db-check \
 	ingest-pncp pipeline-sample source-smoke-pncp ingest-compras ingest-compras-catalog \
 	silver silver-quality source-smoke-compras spark-check ingest-cnpj gold dev-db publish-dev \
-	test-serving
+	test-serving refresh pipeline-image
 
 help: ## List available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -136,6 +136,15 @@ test-serving: dev-db ## Run the PostgreSQL tests (publication, API queries) agai
 	set -a; . ./.env; set +a; \
 	PROCINTEL_TEST_DATABASE_PORT=$(POSTGRES_DEV_PORT) PROCINTEL_TEST_DATABASE_PASSWORD=$$POSTGRES_PASSWORD \
 	uv run --locked pytest tests/serving apps/api/tests
+
+refresh: ## Daily batch on the host: ingest, Bronze, CNPJ scan, Silver, Gold, embed, publish (dev db)
+	set -a; . ./.env; set +a; \
+	DATABASE_HOST=127.0.0.1 DATABASE_PORT=$(POSTGRES_DEV_PORT) DATABASE_NAME=$$POSTGRES_DB \
+	DATABASE_USER=$$POSTGRES_USER DATABASE_PASSWORD=$$POSTGRES_PASSWORD \
+	$(PROCINTEL) refresh $(if $(FROM),--bootstrap-from $(FROM),)
+
+pipeline-image: ## Build the batch pipeline image (Java, Spark, dbt, embeddings); see docs/deploy.md
+	$(COMPOSE) --profile batch build pipeline
 
 spark-check: ## Start local Spark once (local[2], no UI) and report Spark/Java/Python versions
 	$(PROCINTEL) silver spark-check

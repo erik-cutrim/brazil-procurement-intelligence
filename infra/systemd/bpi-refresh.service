@@ -1,0 +1,16 @@
+# Daily batch of Brazil Procurement Intelligence (see docs/deploy.md). Not installed by any
+# script: copy to /etc/systemd/system/ on the host, with the owner's approval.
+[Unit]
+Description=Brazil Procurement Intelligence: daily refresh (ingest to publication)
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/repos/brazil-procurement-intelligence
+ExecStart=/usr/bin/docker compose --profile batch run --rm pipeline refresh
+# A first PNCP day can take hours at the polite request rate; a later one far less.
+TimeoutStartSec=12h
+Nice=10
+IOSchedulingClass=idle

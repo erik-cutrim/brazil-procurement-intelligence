@@ -1,0 +1,10 @@
+[Unit]
+Description=Brazil Procurement Intelligence: run the refresh once a day
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 America/Sao_Paulo
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
