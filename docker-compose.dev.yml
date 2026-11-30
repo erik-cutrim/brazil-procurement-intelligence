@@ -1,0 +1,15 @@
+# Development override: publishes PostgreSQL on loopback so host-side batch commands
+# (`procintel publish`, `procintel db migrate`) and the serving tests can reach it.
+# The base `data` network is internal (no published ports), so the container also joins a
+# non-internal network here. Never used on the VPS.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
+services:
+  postgres:
+    networks:
+      - data
+      - devhost
+    ports:
+      - "127.0.0.1:${POSTGRES_DEV_PORT:-15432}:5432"
+
+networks:
+  devhost: {}

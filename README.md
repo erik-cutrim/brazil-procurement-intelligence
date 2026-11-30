@@ -4,7 +4,7 @@ Brazil Procurement Intelligence aims to turn Brazilian public procurement open
 data into a searchable, analysable and traceable dataset, where every served
 fact can be traced back to its official source.
 
-## Status: Stage 4 — CNPJ registry enrichment
+## Status: Stage 5 — Gold marts and the PostgreSQL serving schema
 
 - **Stage 1 (done):** toolchains, a minimal API and web app, PostgreSQL with
   pgvector, a local gateway, quality gates and CI.
@@ -16,14 +16,19 @@ fact can be traced back to its official source.
   CATMAT/CATSER catalogues and the official CSV files) into Raw/Bronze on the same engine,
   and a **canonical Silver** layer built with local batch Spark: PNCP and Compras.gov.br
   merged only by reliable keys, detailed provenance, quality gates and a report.
-- **Stage 4 (this stage):** Receita Federal's CNPJ open data. Monthly releases are downloaded
+- **Stage 4 (done):** Receita Federal's CNPJ open data. Monthly releases are downloaded
   into Raw (resumable, checksummed), scanned for the CNPJs the procurement data references,
   and joined in Silver as `company` and `establishment` (status, activity start, CNAE, size,
   Simples/MEI), with data minimisation and no CPF in any Silver name
   ([ADR 0008](docs/adr/0008-cnpj-registry-enrichment.md)).
+- **Stage 5 (this stage):** a **Gold** layer built with dbt on DuckDB over one Silver run
+  (denormalised marts, robust price references per comparable group, review signals with
+  their evidence, search documents), tested by `dbt build`, and an **atomic publication**
+  into PostgreSQL: a complete new schema is loaded, checked and swapped in one transaction
+  ([ADR 0009](docs/adr/0009-gold-dbt-duckdb-and-atomic-publication.md),
+  [methodology](docs/methodology.md)).
 
-Nothing is loaded into PostgreSQL yet, and the API and web app do not serve any
-procurement data.
+The API and web app do not serve procurement data yet.
 
 ## Architecture
 
@@ -228,6 +233,29 @@ uv run procintel silver build --all-eligible --cnpj-scan <scan-id>
 - **Silver:** `company` (`cnpj_root:<8>`) and `establishment` (`cnpj:<14>`, the supplier key),
   typed and labelled from the release's own domain tables.
 
+## Gold and publication
+
+```bash
+uv run procintel gold build --silver-run <silver-run-id>     # dbt build: models + data tests
+make dev-db                                                   # dev PostgreSQL on 127.0.0.1:15432
+make publish-dev GOLD_RUN_ID=<gold-run-id>                    # atomic swap of the serving schema
+```
+
+| Mart | Grain |
+|---|---|
+| `fct_procurement` | procurement, with buyer, counts, totals, signal count, official portal link |
+| `fct_procurement_item`, `fct_award`, `fct_contract` | item, award result, contract |
+| `dim_buyer`, `dim_supplier` | buying unit; legal-person supplier with CNPJ register facts |
+| `price_reference`, `award_price_position` | comparable group (same code or description **and** unit); award vs its group |
+| `signal` | review signal: rule, severity, evidence, templated explanation ([methodology](docs/methodology.md)) |
+| `agg_monthly`, `search_document`, `source_provenance` | month × UF × modality; searchable text; source records |
+
+Signals are statistical patterns for human review, **not evidence of fraud**. Publication
+creates `serving_next_<n>`, loads every mart with `COPY`, adds keys and indexes (Portuguese
+accent-insensitive full text on `search_document`), checks row counts against the Gold
+manifest and swaps schemas in one transaction; a failure leaves the live schema untouched and
+is recorded in `ops.publication`.
+
 ## Silver (canonical, local Spark)
 
 ```bash
@@ -278,6 +306,9 @@ src/procurement_intel/            shared library and `procintel` CLI
   ingestion/comprasgov/           Compras.gov.br contracts, endpoints, pipeline, CSV import, Bronze
   ingestion/cnpj/                 CNPJ share client (WebDAV), release download, scoped scan
   silver/                         Silver schemas, inputs, transforms, registry, gates, build (Spark)
+  gold/                           Gold build: dbt invocation, gates, promotion
+  serving/                        publication into PostgreSQL, Alembic migrations (ops schema)
+transform/gold/                   dbt project (DuckDB): staging, intermediate, marts, data tests
 spark/jobs/                       thin batch entrypoints (Silver build and quality)
 tests/unit, tests/contract        offline tests; tests/fixtures = synthetic PNCP/Compras/CNPJ data
 tests/silver                      Silver tests on a shared local Spark session
@@ -288,9 +319,8 @@ docs/architecture/, docs/adr/     architecture notes and decision records
 
 ## Not implemented yet
 
-The CNPJ shareholder files (QSA, never downloaded by design), dbt, DuckDB/Gold, loading into PostgreSQL
-(serving schema, Alembic), embeddings, semantic search, price intelligence, anomaly
-detection, the real web UI, any scheduler, and public deployment. Not ingested: PNCP annual
+The CNPJ shareholder files (QSA, never downloaded by design), embeddings, semantic search,
+the API endpoints and web UI over the published data, any scheduler, and public deployment. Not ingested: PNCP annual
 plans (PCA), price-registration intentions (IRP), atas and documents; Compras.gov.br ARP,
 Pesquisa de Preços, Contratos (module 09), Pregões/Compras sem Licitação/RDC, SICAF, and a
 full national history. None of this should be read as provided.

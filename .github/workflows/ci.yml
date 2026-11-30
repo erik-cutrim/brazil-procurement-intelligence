@@ -42,7 +42,7 @@ jobs:
         run: make spark-check
       - name: Tests (unit, contract, Silver on local Spark; offline)
         run: uv run --locked pytest
-      - name: Sample pipeline (PNCP + Compras.gov.br fixtures -> Bronze -> Spark Silver)
+      - name: Sample pipeline (fixtures -> Bronze -> CNPJ scan -> Spark Silver -> dbt Gold)
         run: make pipeline-sample
       - name: Validate sample Bronze runs (checksums, ZSTD, schema, counts, provenance)
         env:
@@ -62,6 +62,43 @@ jobs:
           for _ in $(seq 1 15); do pgrep -x java >/dev/null || exit 0; sleep 1; done
           pgrep -a java
           exit 1
+
+  serving:
+    name: Serving (PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg18-trixie@sha256:78bf48b801e792f99e3ac62b5036fd3876e9be48afda16c1e331af1c75ceb2ff
+        env:
+          POSTGRES_DB: procurement_intel
+          POSTGRES_USER: procurement_intel
+          POSTGRES_PASSWORD: ci-only-throwaway
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U procurement_intel -d procurement_intel"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.17"
+          enable-cache: true
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Sync locked environment
+        run: uv sync --locked
+      - name: Publication and API tests against PostgreSQL (sample Gold)
+        env:
+          PROCINTEL_TEST_DATABASE_HOST: 127.0.0.1
+          PROCINTEL_TEST_DATABASE_PORT: "5432"
+          PROCINTEL_TEST_DATABASE_PASSWORD: ci-only-throwaway
+        run: uv run --locked pytest tests/serving
 
   frontend:
     name: Frontend (Next.js)

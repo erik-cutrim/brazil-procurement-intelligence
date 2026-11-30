@@ -18,6 +18,19 @@ ingestion = [
 silver = [
     "pyspark==4.0.4",
 ]
+# Batch Gold build: dbt models on DuckDB over Silver Parquet. Never installed in the API image.
+gold = [
+    "dbt-core==1.12.7",
+    "dbt-duckdb==1.11.1",
+    "duckdb==1.5.6",
+]
+# Publication of a Gold run into the PostgreSQL serving schema (batch, from the host).
+serving = [
+    "alembic>=1.20.1",
+    "psycopg[binary]>=3.3.5",
+    "pyarrow>=25.0.1",
+    "sqlalchemy>=2.0.40",
+]
 
 [project.scripts]
 procintel = "procurement_intel.cli:main"
@@ -42,7 +55,7 @@ procurement-intel-api = { workspace = true }
 [dependency-groups]
 dev = [
     # Workspace members installed for local development, tests and type checking.
-    "procurement-intel[ingestion,silver]",
+    "procurement-intel[ingestion,silver,gold,serving]",
     "procurement-intel-api",
     "mypy>=2.3.1",
     "pytest>=9.1.1",
@@ -84,6 +97,11 @@ mypy_path = ["src", "tests", "apps/api"]
 [[tool.mypy.overrides]]
 # pyarrow ships no type information (no py.typed); its API is treated as Any.
 module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# dbt-core is invoked through dbtRunner only; it ships no complete type information.
+module = ["dbt", "dbt.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

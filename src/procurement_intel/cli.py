@@ -23,6 +23,11 @@ Silver (local Spark, batch):
     procintel silver quality --run-id ID
     procintel silver spark-check
 
+Gold (dbt on DuckDB, batch) and serving (PostgreSQL):
+    procintel gold build   --silver-run ID [--run-id ID]
+    procintel db migrate                               ops schema and search setup (Alembic)
+    procintel publish      --gold-run ID               atomic swap of the serving schema
+
 End to end, offline:
     procintel pipeline sample [--data-root DIR]
 
@@ -218,6 +223,21 @@ def _parser() -> argparse.ArgumentParser:
     silver_quality = silver_commands.add_parser("quality", help="show a Silver run's gates")
     silver_quality.add_argument("--run-id", required=True)
     silver_commands.add_parser("spark-check", help="start local Spark once and report versions")
+
+    gold = commands.add_parser("gold", help="Gold marts (dbt on DuckDB, batch)")
+    gold_commands = gold.add_subparsers(dest="action", required=True)
+    gold_build = gold_commands.add_parser(
+        "build", help="build and test the marts of one Silver run (promoted only if all pass)"
+    )
+    gold_build.add_argument("--silver-run", required=True)
+    gold_build.add_argument("--run-id", help="name the Gold run (default: generated)")
+
+    database = commands.add_parser("db", help="serving database administration")
+    database_commands = database.add_subparsers(dest="action", required=True)
+    database_commands.add_parser("migrate", help="apply pending ops migrations (Alembic)")
+
+    publish = commands.add_parser("publish", help="publish a Gold run into PostgreSQL")
+    publish.add_argument("--gold-run", required=True)
 
     pipeline = commands.add_parser("pipeline", help="end-to-end pipelines")
     pipeline_commands = pipeline.add_subparsers(dest="name", required=True)
@@ -644,6 +664,52 @@ def _silver_spark_check(args: argparse.Namespace) -> int:
     return 0 if payload["job_ok"] and payload["ui_url"] is None else 1
 
 
+def _gold_build(args: argparse.Namespace) -> int:
+    from procurement_intel.gold.build import build_gold_run
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.http import utc_now
+    from procurement_intel.ingestion.run import RunStatus, new_run_id
+
+    manifest = build_gold_run(
+        IngestionSettings().data_root,
+        run_id=args.run_id or new_run_id("gold", utc_now()),
+        silver_run_id=args.silver_run,
+    )
+    _emit(manifest.model_dump(mode="json"))
+    return 0 if manifest.status is RunStatus.SUCCEEDED else 1
+
+
+def _db_migrate(args: argparse.Namespace) -> int:
+    from procurement_intel.serving.config import ServingSettings
+    from procurement_intel.serving.publish import apply_migrations
+
+    apply_migrations(ServingSettings())
+    _emit({"migrated": True})
+    return 0
+
+
+def _publish(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.serving.config import ServingSettings
+    from procurement_intel.serving.publish import PublicationError, publish
+
+    try:
+        result = publish(IngestionSettings().data_root, args.gold_run, ServingSettings())
+    except PublicationError as exc:
+        _emit({"published": False, "gold_run_id": args.gold_run, "error": str(exc)})
+        return 1
+    _emit(
+        {
+            "published": True,
+            "publication_id": result.publication_id,
+            "gold_run_id": result.gold_run_id,
+            "row_counts": result.row_counts,
+            "seconds": result.seconds,
+        }
+    )
+    return 0
+
+
 def _pipeline_sample(args: argparse.Namespace) -> int:
     from procurement_intel.sample import run_full_sample
 
@@ -682,6 +748,14 @@ def _pipeline_sample(args: argparse.Namespace) -> int:
                 else None,
                 "quarantine_rows": result.cnpj_scan.quarantine_rows,
             },
+            "gold": None
+            if result.gold is None
+            else {
+                "gold_run_id": result.gold.gold_run_id,
+                "status": result.gold.status.value,
+                "dbt": result.gold.dbt.model_dump(),
+                "rows": {k: v.rows for k, v in result.gold.outputs.items()},
+            },
             "silver": None
             if silver is None
             else {
@@ -711,6 +785,9 @@ HANDLERS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("silver", "build"): _silver_build,
     ("silver", "quality"): _silver_quality,
     ("silver", "spark-check"): _silver_spark_check,
+    ("gold", "build"): _gold_build,
+    ("db", "migrate"): _db_migrate,
+    ("publish", "publish"): _publish,
     ("pipeline", "sample"): _pipeline_sample,
 }
 SUBCOMMAND = {
@@ -720,6 +797,9 @@ SUBCOMMAND = {
     "quality": "action",
     "silver": "action",
     "pipeline": "name",
+    "gold": "action",
+    "db": "action",
+    "publish": "command",
 }
 
 

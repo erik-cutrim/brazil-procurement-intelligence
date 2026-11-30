@@ -1,4 +1,4 @@
-# Architecture overview (Stages 1–4)
+# Architecture overview (Stages 1–5)
 
 This describes what is implemented now. Later stages extend it through ADRs.
 
@@ -186,6 +186,29 @@ differences reported as conflicts; texts are compared in normalized form).
 
 `procintel pipeline sample` (`src/procurement_intel/sample.py`) runs all of the above
 offline from synthetic fixtures.
+
+## Gold and publication (Stage 5)
+
+```
+silver/run_id=<id>/entity=*/*.parquet
+        │  dbt build (DuckDB in-process): staging views → intermediate → external Parquet marts
+        │  + data tests (keys, relationships, accepted values, units, signal references)
+        ▼
+gold/_staging/run_id=<g> ──all passed──► gold/run_id=<g>/<mart>.parquet  (else gold/_rejected)
+        │  procintel publish --gold-run <g>
+        ▼
+PostgreSQL: serving_next_<n> ← CREATE TABLE (from Parquet schema) + COPY + keys/indexes/tsvector
+        │  row counts = Gold manifest?  ── no ──► drop serving_next_<n>, ops.publication 'failed'
+        ▼ yes, one transaction
+serving_next_<n> → serving   (previous serving renamed aside, then dropped) + ops.publication
+```
+
+| Path | Responsibility |
+|---|---|
+| `transform/gold/` | dbt project: sources over one Silver run, marts, signal rules (vars), data tests |
+| `src/procurement_intel/gold/build.py` | dbt invocation (`dbtRunner`), run_results summary, promotion |
+| `src/procurement_intel/serving/publish.py` | table creation from the Gold contract, COPY, indexes, checks, swap |
+| `src/procurement_intel/serving/migrations/` | Alembic: `ops` schema, extensions, `public.pt_unaccent` |
 
 ## CI
 

@@ -1,0 +1,111 @@
+version: 2
+
+models:
+  - name: dim_buyer
+    description: Procuring units with entity labels and registry data.
+    columns:
+      - name: buyer_id
+        data_tests: [unique, not_null]
+
+  - name: dim_supplier
+    description: Legal-person suppliers with CNPJ registry facts (as of registry_release).
+    columns:
+      - name: supplier_id
+        data_tests: [unique, not_null]
+      - name: cnpj
+        data_tests: [unique, not_null]
+
+  - name: fct_procurement
+    description: One row per procurement, with buyer, counts, totals, signals and links.
+    columns:
+      - name: procurement_id
+        data_tests: [unique, not_null]
+      - name: buyer_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_buyer')
+                field: buyer_id
+      - name: estimated_total_value
+        data_tests: [positive_when_present]
+
+  - name: fct_procurement_item
+    columns:
+      - name: item_id
+        data_tests: [unique, not_null]
+      - name: procurement_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_procurement')
+                field: procurement_id
+
+  - name: fct_award
+    columns:
+      - name: award_id
+        data_tests: [unique, not_null]
+      - name: supplier_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_supplier')
+                field: supplier_id
+
+  - name: fct_contract
+    columns:
+      - name: contract_id
+        data_tests: [unique, not_null]
+
+  - name: price_reference
+    description: Robust unit-price statistics per comparable group (same key, same unit).
+    columns:
+      - name: price_group_id
+        data_tests: [unique, not_null]
+      - name: observations
+        data_tests: [positive_when_present]
+      - name: median_unit_price
+        data_tests: [positive_when_present]
+
+  - name: award_price_position
+    columns:
+      - name: award_id
+        data_tests: [unique, not_null]
+      - name: ratio_to_median
+        data_tests: [positive_when_present]
+
+  - name: signal
+    description: >-
+      Statistical signals for human review, each with its rule, threshold, evidence and a
+      templated explanation. Not evidence of fraud.
+    columns:
+      - name: signal_id
+        data_tests: [unique, not_null]
+      - name: signal_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - price_outlier
+                  - new_company
+                  - inactive_supplier
+                  - contract_over_award
+                  - supplier_concentration
+      - name: severity
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [low, medium, high]
+      - name: explanation
+        data_tests: [not_null]
+
+  - name: search_document
+    columns:
+      - name: document_id
+        data_tests: [unique, not_null]
+      - name: body
+        data_tests: [not_null]
+      - name: text_sha256
+        data_tests: [not_null]
+
+  - name: agg_monthly
+  - name: source_provenance

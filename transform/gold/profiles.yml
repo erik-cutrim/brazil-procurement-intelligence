@@ -1,0 +1,11 @@
+# Paths come from the environment set by `procintel gold build`; nothing here is a secret.
+procurement_gold:
+  target: build
+  outputs:
+    build:
+      type: duckdb
+      path: "{{ env_var('GOLD_DUCKDB_PATH') }}"
+      external_root: "{{ env_var('GOLD_OUTPUT_PATH') }}"
+      threads: 4
+      settings:
+        preserve_insertion_order: false
