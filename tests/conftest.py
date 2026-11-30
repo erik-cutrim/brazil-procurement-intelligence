@@ -35,6 +35,8 @@ def run_sample(data_root: Path) -> int:
             str(COMPRAS_SAMPLE),
             "--compras-csv",
             str(CSV),
+            "--cnpj-fixtures",
+            str(Path(__file__).parent / "fixtures" / "cnpj" / "sample"),
             "--data-root",
             str(data_root),
         ]

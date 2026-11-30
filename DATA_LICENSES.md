@@ -13,6 +13,7 @@ Two separate questions.
 |---|---|---|---|---|---|
 | PNCP | **None found** | Lei 14.133/2021 art. 174 §4; open-data page (no login required) | **not explicitly defined** | cite PNCP as the source (project policy) | 2026-09-22 |
 | Compras.gov.br | catalogue metadata says **"Creative Commons Attribution"** (no version) | open-data portal: data "podem ser livremente acessadas, utilizadas, reutilizadas e redistribuídas por qualquer pessoa" | allowed by the official statement; licence version unstated | cite Compras.gov.br / MGI as the source | 2026-09-22 |
+| CNPJ (Receita Federal) | dados.gov.br entry "Cadastro Nacional da Pessoa Jurídica - CNPJ" says **"Creative Commons Attribution"** (no version), monthly updates | published by Receita Federal as open data; the gov.br site footer (CC BY-ND 3.0) covers the site's own content, not this dataset | allowed by the catalogue licence; version unstated | cite Receita Federal do Brasil as the source | 2026-11-30 |
 
 ### PNCP, in detail
 

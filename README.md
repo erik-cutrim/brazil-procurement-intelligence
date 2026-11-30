@@ -4,7 +4,7 @@ Brazil Procurement Intelligence aims to turn Brazilian public procurement open
 data into a searchable, analysable and traceable dataset, where every served
 fact can be traced back to its official source.
 
-## Status: Stage 3 — Compras.gov.br + canonical Silver
+## Status: Stage 4 — CNPJ registry enrichment
 
 - **Stage 1 (done):** toolchains, a minimal API and web app, PostgreSQL with
   pgvector, a local gateway, quality gates and CI.
@@ -12,10 +12,15 @@ fact can be traced back to its official source.
   API into a local, file-based **Raw** layer and a typed **Bronze** layer
   (Parquet/ZSTD), with executable source contracts, quarantine, run manifests,
   checkpoints and a watermark.
-- **Stage 3 (this stage):** Compras.gov.br (Lei 14.133 API, a bounded federal legacy slice,
+- **Stage 3 (done):** Compras.gov.br (Lei 14.133 API, a bounded federal legacy slice,
   CATMAT/CATSER catalogues and the official CSV files) into Raw/Bronze on the same engine,
   and a **canonical Silver** layer built with local batch Spark: PNCP and Compras.gov.br
   merged only by reliable keys, detailed provenance, quality gates and a report.
+- **Stage 4 (this stage):** Receita Federal's CNPJ open data. Monthly releases are downloaded
+  into Raw (resumable, checksummed), scanned for the CNPJs the procurement data references,
+  and joined in Silver as `company` and `establishment` (status, activity start, CNAE, size,
+  Simples/MEI), with data minimisation and no CPF in any Silver name
+  ([ADR 0008](docs/adr/0008-cnpj-registry-enrichment.md)).
 
 Nothing is loaded into PostgreSQL yet, and the API and web app do not serve any
 procurement data.
@@ -205,6 +210,24 @@ uv run procintel quality check --source comprasgov --run-id <run-id>
 - **CSV:** one official file already downloaded (never crawled or downloaded by the CLI),
   copied into Raw with its SHA-256 and mapped column by column onto the API fields.
 
+## CNPJ registry (Receita Federal)
+
+```bash
+uv run procintel ingest cnpj                                   # latest release; or --release 2026-11
+uv run procintel bronze cnpj --release 2026-11                 # scope = every eligible procurement run
+uv run procintel silver build --all-eligible --cnpj-scan <scan-id>
+```
+
+- **Raw:** the official zips of one release (about 7.2 GB for the files used), with size,
+  SHA-256, ETag and zip member recorded; downloads resume with `Range` while the ETag holds.
+  Shareholder files are never downloaded.
+- **Bronze:** each zip streamed through Arrow's CSV reader (ISO-8859-1, quoted fields), kept
+  only for the CNPJs the procurement runs reference (plus their head offices) and the domain
+  tables; address and contact columns dropped; malformed lines quarantined and counted; the
+  scan records its scope digest and coverage.
+- **Silver:** `company` (`cnpj_root:<8>`) and `establishment` (`cnpj:<14>`, the supplier key),
+  typed and labelled from the release's own domain tables.
+
 ## Silver (canonical, local Spark)
 
 ```bash
@@ -213,7 +236,8 @@ uv run procintel silver quality --run-id <silver-run-id>
 ```
 
 - Entities: `procurement`, `procurement_item`, `award_result`, `contract` (PNCP only),
-  `supplier` (legal persons only), `buyer`, `catalog_item`, and `source_provenance`.
+  `supplier` (legal persons only), `buyer`, `catalog_item`, `company` and `establishment`
+  (CNPJ registry, when a scan is given), and `source_provenance`.
 - Merge only by reliable keys (PNCP control number, PNCP item number, result sequence);
   PNCP wins shared fields, Compras.gov.br fills PNCP nulls, disagreements are counted; no
   fuzzy matching ([ADR 0007](docs/adr/0007-cross-source-identity-and-provenance.md)).
@@ -252,9 +276,10 @@ src/procurement_intel/            shared library and `procintel` CLI
   ingestion/                      engine, HTTP client, Raw, contracts, Bronze helpers, run state
   ingestion/pncp/                 PNCP contracts, endpoints, pipeline, Bronze, quality, sample
   ingestion/comprasgov/           Compras.gov.br contracts, endpoints, pipeline, CSV import, Bronze
-  silver/                         Silver schemas, inputs, transforms, gates, build (Spark)
+  ingestion/cnpj/                 CNPJ share client (WebDAV), release download, scoped scan
+  silver/                         Silver schemas, inputs, transforms, registry, gates, build (Spark)
 spark/jobs/                       thin batch entrypoints (Silver build and quality)
-tests/unit, tests/contract        offline tests; tests/fixtures = synthetic PNCP/Compras responses
+tests/unit, tests/contract        offline tests; tests/fixtures = synthetic PNCP/Compras/CNPJ data
 tests/silver                      Silver tests on a shared local Spark session
 infra/, scripts/                  Dockerfiles, gateway config, smoke and DB checks
 docs/architecture/, docs/adr/     architecture notes and decision records
@@ -263,7 +288,7 @@ docs/architecture/, docs/adr/     architecture notes and decision records
 
 ## Not implemented yet
 
-The CNPJ registry (Receita Federal, QSA), dbt, DuckDB/Gold, loading into PostgreSQL
+The CNPJ shareholder files (QSA, never downloaded by design), dbt, DuckDB/Gold, loading into PostgreSQL
 (serving schema, Alembic), embeddings, semantic search, price intelligence, anomaly
 detection, the real web UI, any scheduler, and public deployment. Not ingested: PNCP annual
 plans (PCA), price-registration intentions (IRP), atas and documents; Compras.gov.br ARP,

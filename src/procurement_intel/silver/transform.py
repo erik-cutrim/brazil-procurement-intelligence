@@ -23,7 +23,8 @@ from functools import reduce
 from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 
-from procurement_intel.silver import ID_SCHEME
+from procurement_intel.silver.keys import canonical_id
+from procurement_intel.silver.registry import build_registry, strip_embedded_cpf
 from procurement_intel.silver.schemas import silver_schema
 
 PNCP = "pncp"
@@ -46,10 +47,6 @@ PROVENANCE_FIELDS = (
     "source_updated_at",
     "access_method",
 )
-
-
-def canonical_id(entity: str, key: Column) -> Column:
-    return F.sha2(F.concat_ws("|", F.lit(entity), F.lit(ID_SCHEME), key), 256)
 
 
 def latest(df: DataFrame) -> DataFrame:
@@ -286,9 +283,14 @@ class SilverFrames:
 
 
 def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
-    """All canonical entities from the latest Bronze version of every source record."""
+    """All canonical entities from the latest Bronze version of every source record.
+
+    ``bronze`` also holds the CNPJ registry scan under ``("cnpj", <entity>)`` (empty frames
+    when the build has no registry input)."""
+
     # Cached: every canonical entity reads several of these.
-    b = {key: latest(df).cache() for key, df in bronze.items()}
+    b = {key: latest(df).cache() for key, df in bronze.items() if key[0] != "cnpj"}
+    registry = build_registry({entity: df for (src, entity), df in bronze.items() if src == "cnpj"})
     pncp_proc = b[(PNCP, "procurements")]
     pncp_items = b[(PNCP, "procurement_items")]
     pncp_results = b[(PNCP, "item_results")]
@@ -797,8 +799,9 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
             )
         )
     )
+    # A trailing CPF in an individual entrepreneur's name never enters Silver (ADR 0008).
     supplier, supplier_variants = _dimension(
-        supplier_sources, "supplier_key", {"name": F.col("name")}, "supplier"
+        supplier_sources, "supplier_key", {"name": strip_embedded_cpf(F.col("name"))}, "supplier"
     )
     supplier = supplier.withColumn("cnpj", F.substring(F.col("canonical_key"), 6, 14))
 
@@ -971,6 +974,8 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
                 "buyer", buyer_sources.select(F.col("buyer_key").alias("canonical_key"), "prov")
             ),
             provenance_rows("catalog_item", catalog_item.select("canonical_key", "prov")),
+            provenance_rows("company", registry["company_provenance"]),
+            provenance_rows("establishment", registry["establishment_provenance"]),
         ],
     )
 
@@ -982,6 +987,8 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         "supplier": _finalize(supplier, "supplier"),
         "buyer": _finalize(buyer, "buyer"),
         "catalog_item": _finalize(catalog_item, "catalog_item"),
+        "company": _finalize(registry["company"], "company"),
+        "establishment": _finalize(registry["establishment"], "establishment"),
         "source_provenance": provenance,
     }
     identity = reduce(
@@ -1004,6 +1011,15 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
                 awards.value_conflicts,
                 supplier_variants,
                 buyer_variants,
+                registry["duplicates"].select(
+                    F.when(F.col("source_entity") == "establishments", F.lit("establishment"))
+                    .otherwise(F.lit("company"))
+                    .alias("entity"),
+                    F.col("key").alias("canonical_key"),
+                    F.concat(F.lit("registry_duplicate_"), "source_entity").alias("field"),
+                    F.lit(None).cast("string").alias("values"),
+                    F.lit("warning").alias("severity"),
+                ),
             ],
         ),
         fills=reduce(DataFrame.unionByName, [proc.fills, items.fills, awards.fills]),

@@ -1,4 +1,4 @@
-# Architecture overview (Stages 1–3)
+# Architecture overview (Stages 1–4)
 
 This describes what is implemented now. Later stages extend it through ADRs.
 
@@ -125,6 +125,32 @@ procintel bronze compras -> 7 source-aligned entities (same columns for API and 
 | `pipeline.py` | the modern, legacy and catalogue streams on the shared engine |
 | `csv_import.py` | bounded import of official CSV files, header check, column mapping |
 | `bronze.py` / `quality.py` | Bronze build (API and CSV) and run checks |
+
+## CNPJ registry (Stage 4)
+
+```
+Receita Federal share (WebDAV) ──PROPFIND──► releases, files (size, ETag)
+        │ GET (+Range/If-Range resume)
+        ▼
+raw/source=cnpj/release=<YYYY-MM>/<File>.zip (+ .meta.json: SHA-256, ETag, member)
+        │
+eligible procurement Bronze runs ──► scope: referenced CNPJs (PJ suppliers, buyer entities)
+        │
+        ▼  Arrow CSV stream per zip (latin-1, quoted), filter by root / CNPJ / head office
+bronze/source=cnpj/scan_id=<id>/entity=<companies|establishments|simples|domain tables>
+        │  quarantine (malformed lines), coverage, scope digest
+        ▼
+Silver build (--cnpj-scan) ──► company (cnpj_root:<8>), establishment (cnpj:<14>)
+```
+
+| Module | Responsibility |
+|---|---|
+| `ingestion/cnpj/layout.py` | official column order, datasets read, columns kept |
+| `ingestion/cnpj/share.py` | WebDAV listing (`defusedxml`), resumable size-checked downloads |
+| `ingestion/cnpj/pipeline.py` | release download into Raw, evidence and release manifest |
+| `ingestion/cnpj/scope.py` | CNPJs referenced by procurement Bronze runs |
+| `ingestion/cnpj/bronze.py` | streaming scan, minimisation, quarantine, coverage |
+| `silver/registry.py` | typing, labels, embedded-CPF removal, `company`/`establishment` |
 
 ## Silver (Stage 3)
 

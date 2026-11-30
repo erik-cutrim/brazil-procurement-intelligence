@@ -9,7 +9,7 @@ documentation and live GET requests.
 | PNCP — Portal Nacional de Contratações Públicas | Federal Government (see below) | public REST APIs, no auth | 2 | Raw/Bronze (batch CLI); Silver input |
 | Compras.gov.br (dados abertos) | Ministério da Gestão e da Inovação em Serviços Públicos (MGI), Seges | public REST API, no auth; official CSV files | 3 | Raw/Bronze (API and CSV); Silver input |
 
-Not integrated yet: the CNPJ public registry (Stage 4).
+| CNPJ — Cadastro Nacional da Pessoa Jurídica (dados abertos) | Receita Federal do Brasil | public WebDAV share, no auth; monthly zip releases | 4 | Raw (zips); Bronze scoped to referenced CNPJs; Silver `company`/`establishment` |
 
 ## PNCP
 
@@ -315,3 +315,67 @@ keep only the supplier type; there is no person dimension). Fixtures are synthet
 - A catalogue snapshot declared complete makes missing codes a blocking gate; items citing
   codes created after that snapshot need a newer snapshot before Silver passes.
 - No explicit dataset licence version (see [DATA_LICENSES.md](DATA_LICENSES.md)).
+
+## CNPJ — Cadastro Nacional da Pessoa Jurídica
+
+Verified on **2026-11-30** (live PROPFIND/GET and the files of the 2026-11 release).
+
+### Publisher and official references
+
+- Receita Federal do Brasil publishes the CNPJ register as open data, one release per month.
+- Layout: "Novo Layout para os DADOS ABERTOS do CNPJ",
+  <https://www.gov.br/receitafederal/dados/cnpj-metadados.pdf> (2021-12-02).
+- National catalogue entry (dados.gov.br): "Cadastro Nacional da Pessoa Jurídica - CNPJ",
+  licence "Creative Commons Attribution", monthly. The catalogue's own file list is marked
+  outdated (last file 2024-07); the current files are on the share below.
+- The former paths `https://arquivos.receitafederal.gov.br/dados/cnpj/dados_abertos_cnpj/`
+  (404) and `dadosabertos.rfb.gov.br` (no answer) are no longer served.
+
+### Access
+
+- Public Nextcloud share "Publico" on `arquivos.receitafederal.gov.br`, folder
+  `Dados/Cadastros/CNPJ/`. WebDAV root used by the project (`CNPJ_SHARE_URL`):
+  `https://arquivos.receitafederal.gov.br/public.php/dav/files/gn672Ad4CF8N6TK/Dados/Cadastros/CNPJ`.
+- `PROPFIND` (`Depth: 1`, no authentication) answers `207` with the release folders
+  (`2023-05` … `2026-11`) or, inside one, the files with size, ETag and Last-Modified.
+- `GET <release>/<file>.zip` answers `200 application/zip`, honours `Range` (`206`) and
+  `If-Range`. The 2026-11 release was published on 2026-11-16 (recent releases appear around
+  the middle of the month).
+
+### Files read (2026-11 release)
+
+| Files | Zipped size | Used for |
+|---|---|---|
+| `Empresas0..9.zip` | 1.40 GB | company: legal name, legal nature, size, share capital |
+| `Estabelecimentos0..9.zip` | 5.46 GB | establishment: status, dates, CNAE, UF, municipality |
+| `Simples.zip` | 0.31 GB | Simples Nacional and MEI options |
+| `Cnaes`, `Naturezas`, `Municipios`, `Motivos` | < 50 KB each | code labels |
+
+Not downloaded: `Socios0..9.zip` (shareholders, natural persons), `Paises`, `Qualificacoes`.
+
+### Format (observed on the 2026-11 files)
+
+- One CSV member per zip with an undocumented name (e.g. `K3241.K03200Y1.D61114.EMPRECSV`):
+  recorded in the Raw metadata.
+- No header, `;` separator, every field quoted, LF line ends, **ISO-8859-1**.
+- Quoted fields can contain `;` (≈0.85% of establishment lines): parsed as CSV, never split.
+- Dates `YYYYMMDD`; absent dates are `00000000` or empty.
+- `capital_social` uses a decimal comma, no thousands separator (`"120000000000,00"`).
+- Municipality codes are Receita/SIAFI codes (4 digits), **not IBGE codes**; they are labelled
+  with the release's own `Municipios` table and never matched to IBGE codes by name.
+- Parts 0–9 are not partitioned by CNPJ root (part 0 is far larger): every part is scanned.
+
+### Personal data
+
+- Individual entrepreneurs (legal nature 2135) usually have the owner's CPF at the end of the
+  company name (≈71% in a 2026-11 sample). Raw and Bronze stay faithful; Silver removes a
+  trailing 11-digit group from every company and supplier name (ADR 0008).
+- Establishment address, phone, fax and e-mail are dropped at Bronze; shareholders are never
+  downloaded.
+
+### Known limitations
+
+- Registry facts are as of the release month (`registry_release`), not as of a procurement's
+  date.
+- A CNPJ absent from the release (opened after it, or a source error) has no registry match;
+  the scan lists such CNPJs (capped) and Silver reports coverage.

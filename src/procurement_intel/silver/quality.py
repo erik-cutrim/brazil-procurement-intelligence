@@ -340,4 +340,25 @@ def evaluate(
             .collect()
         },
     }
+
+    # --- CNPJ registry linkage (informative: coverage depends on the release month)
+    known = entities["establishment"].select(F.col("cnpj").alias("_cnpj"), F.lit(1).alias("_hit"))
+    suppliers = entities["supplier"].join(known, F.col("cnpj") == F.col("_cnpj"), "left")
+    buyers = (
+        entities["buyer"]
+        .where(F.col("entity_cnpj").isNotNull())
+        .select("entity_cnpj")
+        .distinct()
+        .join(known, F.col("entity_cnpj") == F.col("_cnpj"), "left")
+    )
+    supplier_row = suppliers.agg(F.count("*").alias("n"), F.count("_hit").alias("hit")).first()
+    buyer_row = buyers.agg(F.count("*").alias("n"), F.count("_hit").alias("hit")).first()
+    assert supplier_row is not None  # noqa: S101
+    assert buyer_row is not None  # noqa: S101
+    metrics["registry_linkage"] = {
+        "suppliers": int(supplier_row["n"]),
+        "suppliers_with_establishment": int(supplier_row["hit"]),
+        "buyer_entities": int(buyer_row["n"]),
+        "buyer_entities_with_establishment": int(buyer_row["hit"]),
+    }
     return gates, metrics

@@ -21,8 +21,9 @@ from silver_testkit import (
 )
 
 from procurement_intel.silver import ID_SCHEME
+from procurement_intel.silver.keys import canonical_id
 from procurement_intel.silver.quality import evaluate
-from procurement_intel.silver.transform import SilverFrames, build_silver, canonical_id
+from procurement_intel.silver.transform import SilverFrames, build_silver
 
 CTRL = "99000000000101-1-000001/2026"
 OTHER = "99000000000101-1-000002/2026"
