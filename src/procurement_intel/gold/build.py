@@ -129,12 +129,14 @@ def run_dbt(
     """``dbt build`` in-process; returns (success, run_results)."""
     from dbt.cli.main import dbtRunner  # imported lazily: dbt is the ``gold`` extra
 
+    # dbt resolves relative paths against the project directory: pass absolute ones only.
+    output, work = output.resolve(), work.resolve()
     output.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     env = {
         "SILVER_RUN_PATH": str(silver_path.resolve()),
-        "GOLD_OUTPUT_PATH": str(output.resolve()),
-        "GOLD_DUCKDB_PATH": str((work / "gold.duckdb").resolve()),
+        "GOLD_OUTPUT_PATH": str(output),
+        "GOLD_DUCKDB_PATH": str(work / "gold.duckdb"),
         "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
         "DO_NOT_TRACK": "1",
     }

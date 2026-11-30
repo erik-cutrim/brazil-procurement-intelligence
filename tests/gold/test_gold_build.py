@@ -85,3 +85,15 @@ def test_a_failing_data_test_rejects_the_whole_run(sample_root: Path, tmp_path: 
 def test_unknown_silver_run_is_refused(sample_root: Path) -> None:
     with pytest.raises(ValueError, match="not a promoted, succeeded run"):
         build_gold_run(sample_root, run_id="gold-x", silver_run_id="nope")
+
+
+def test_relative_data_root_still_records_dbt_results(
+    sample_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample_root.parent)
+    manifest = build_gold_run(
+        Path(sample_root.name), run_id="gold-relative", silver_run_id="sample"
+    )
+    assert manifest.status is RunStatus.SUCCEEDED
+    assert manifest.dbt.models >= len(MARTS)
+    assert (sample_root / "quality" / "gold" / "run_id=gold-relative" / "run_results.json").exists()
