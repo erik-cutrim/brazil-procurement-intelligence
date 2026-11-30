@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 import pyarrow as pa
@@ -31,6 +31,8 @@ from procurement_intel.ingestion.http import WallClock, utc_now
 from procurement_intel.ingestion.run import RunStatus
 from procurement_intel.serving import SERVING_SCHEMA
 from procurement_intel.serving.config import ServingSettings
+
+type VectorIndex = Literal["exact", "hnsw"]
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +161,42 @@ def _finish_table(conn: psycopg.Connection[Any], schema: str, table: str, spec: 
     conn.execute(sql.SQL("ANALYZE {}").format(target))
 
 
+def _load_embeddings(
+    conn: psycopg.Connection[Any],
+    schema: str,
+    path: Path | None,
+    dim: int | None,
+    index: VectorIndex,
+) -> int:
+    """``search_embedding`` always exists; it is empty when the run has no embeddings."""
+    target = sql.Identifier(schema, "search_embedding")
+    kind = sql.SQL("vector({})").format(sql.Literal(dim)) if dim else sql.SQL("vector")
+    conn.execute(
+        sql.SQL("CREATE TABLE {} (document_id text PRIMARY KEY, embedding {} NOT NULL)").format(
+            target, kind
+        )
+    )
+    if path is None:
+        return 0
+    count = 0
+    copy_sql = sql.SQL("COPY {} (document_id, embedding) FROM STDIN").format(target)
+    with conn.cursor() as cursor, cursor.copy(copy_sql) as copy:
+        for document_id, _, vector in _rows(path):
+            copy.write_row((document_id, "[" + ",".join(repr(float(x)) for x in vector) + "]"))
+            count += 1
+    conn.execute(
+        sql.SQL("ALTER TABLE {} ADD FOREIGN KEY (document_id) REFERENCES {} (document_id)").format(
+            target, sql.Identifier(schema, "search_document")
+        )
+    )
+    if index == "hnsw":
+        conn.execute(
+            sql.SQL("CREATE INDEX ON {} USING hnsw (embedding vector_cosine_ops)").format(target)
+        )
+    conn.execute(sql.SQL("ANALYZE {}").format(target))
+    return count
+
+
 def _record(
     conn: psycopg.Connection[Any],
     gold: GoldManifest,
@@ -168,11 +206,12 @@ def _record(
     finished_at: datetime,
     counts: dict[str, int],
     error: str | None,
+    embedding_model: str | None,
 ) -> int:
     row = conn.execute(
         "INSERT INTO ops.publication (gold_run_id, silver_run_id, gold_version, kind, status, "
-        "started_at, finished_at, row_counts, error) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
-        "RETURNING publication_id",
+        "started_at, finished_at, row_counts, error, embedding_model) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING publication_id",
         (
             gold.gold_run_id,
             gold.silver_run_id,
@@ -183,6 +222,7 @@ def _record(
             finished_at,
             json.dumps(counts, sort_keys=True),
             error,
+            embedding_model,
         ),
     ).fetchone()
     if row is None:  # pragma: no cover - INSERT ... RETURNING always returns the row
@@ -203,9 +243,16 @@ def publish(
     gold_run_id: str,
     settings: ServingSettings,
     *,
+    embeddings: Path | None = None,
+    embedding_model: str | None = None,
+    embedding_dim: int | None = None,
+    vector_index: VectorIndex = "exact",
     wall_clock: WallClock = utc_now,
 ) -> Publication:
-    """Publish a succeeded Gold run; raise ``PublicationError`` (nothing changes) otherwise."""
+    """Publish a succeeded Gold run (and, optionally, the embeddings of its search documents,
+    ``embeddings`` = their Parquet file); raise ``PublicationError`` (nothing changes) otherwise."""
+    if (embeddings is None) != (embedding_model is None):
+        raise PublicationError("embeddings and their model are given together")
     gold = load_gold(data_root, gold_run_id)
     if gold is None or gold.status is not RunStatus.SUCCEEDED:
         raise PublicationError(f"Gold run {gold_run_id} is not a succeeded run")
@@ -230,6 +277,13 @@ def publish(
                         )
                     _finish_table(conn, staging, table, spec)
                     counts[table] = loaded
+                embedded = _load_embeddings(conn, staging, embeddings, embedding_dim, vector_index)
+                if embeddings is not None and embedded != counts["search_document"]:
+                    raise PublicationError(
+                        f"search_embedding: {embedded} vectors for "
+                        f"{counts['search_document']} documents"
+                    )
+                counts["search_embedding"] = embedded
             with conn.transaction():
                 retired = f"{SERVING_SCHEMA}_retired_{int(started * 1000)}"
                 exists = conn.execute(
@@ -254,6 +308,7 @@ def publish(
                     finished_at=wall_clock(),
                     counts=counts,
                     error=None,
+                    embedding_model=embedding_model,
                 )
             conn.execute(
                 sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(retired))
@@ -270,6 +325,7 @@ def publish(
                 finished_at=wall_clock(),
                 counts=counts,
                 error=f"{type(exc).__name__}: {exc}",
+                embedding_model=embedding_model,
             )
             raise PublicationError(f"publication of {gold_run_id} failed: {exc}") from exc
     seconds = round(time.monotonic() - started, 3)
