@@ -8,8 +8,9 @@ Follow the README's prerequisites, then `make bootstrap`.
 
 ```bash
 make lint       # Ruff, mypy (strict), ESLint, TypeScript
-make test       # pytest (unit + contract, offline)
-make pipeline-sample   # offline PNCP pipeline, deterministic
+make test       # pytest (unit, contract and Silver on local Spark; offline)
+make pipeline-sample   # offline pipeline: PNCP + Compras.gov.br -> Bronze -> Silver, deterministic
+make spark-check       # local Spark (needs Java 17/21) starts without UI
 make web-build  # Next.js production build
 make serve && make smoke && make db-check   # end-to-end, through the gateway
 ```
@@ -20,6 +21,7 @@ CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and o
 
 - **Python**: managed only by uv. Add dependencies with `uv add` (use
   `--package procurement-intel-api` for API-only dependencies) and commit `uv.lock`.
+  Batch-only dependencies go in the root extras (`ingestion`, `silver`), never in the API.
   New releases younger than 7 days are not resolved (dependency cooldown in `pyproject.toml`).
 - **JavaScript**: npm only; commit `apps/web/package-lock.json`.
 - **Docker images**: pinned by tag and digest. Bump both deliberately.

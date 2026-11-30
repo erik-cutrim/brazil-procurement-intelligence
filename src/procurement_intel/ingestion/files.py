@@ -41,6 +41,31 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
         raise
 
 
+def atomic_copy_file(source: Path, target: Path) -> tuple[str, int]:
+    """Copy `source` to `target` atomically (temp file + fsync + rename), streaming.
+
+    Returns the SHA-256 and size of the bytes actually written, so the stored copy is the
+    evidence even if `source` changes afterwards.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with source.open("rb") as reader, os.fdopen(fd, "wb") as writer:
+            for chunk in iter(lambda: reader.read(1 << 20), b""):
+                digest.update(chunk)
+                size += len(chunk)
+                writer.write(chunk)
+            writer.flush()
+            os.fsync(writer.fileno())
+        Path(tmp_name).replace(target)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+    return digest.hexdigest(), size
+
+
 def atomic_write_json(path: Path, payload: Any) -> None:
     text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, default=str)
     atomic_write_bytes(path, (text + "\n").encode("utf-8"))

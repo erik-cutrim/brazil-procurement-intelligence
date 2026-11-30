@@ -2,7 +2,8 @@
 
 - Checkpoint (``manifests/source=<s>/checkpoints/<run_id>.json``): resume position of one run.
 - Watermark (``manifests/source=<s>/watermark.json``): last source window fully captured by a
-  successful full-scope incremental run. Maps to a future ``ops.source_watermark`` row.
+  successful full-scope incremental run (Compras.gov.br: only up to the newest publication
+  day with records). Maps to a future ``ops.source_watermark`` row.
 """
 
 from datetime import date, datetime
@@ -31,6 +32,10 @@ class Checkpoint(BaseModel):
     last_completed_page: int = 0
     enriched_keys: list[str] = Field(default_factory=list)
     discovery: DiscoveryCounters = Field(default_factory=DiscoveryCounters)
+    # Newest publication day the source has shown records for in this run, for sources
+    # whose watermark needs that evidence (Compras.gov.br). Saved with every listing page,
+    # so a resumed run reaches the same value as a continuous one.
+    publication_confirmed_to: date | None = None
     updated_at: datetime
 
 

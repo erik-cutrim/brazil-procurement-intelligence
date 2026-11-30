@@ -8,15 +8,24 @@ export NEXT_TELEMETRY_DISABLED := 1
 PROCINTEL := uv run --locked procintel
 
 # Evaluated once per make invocation (":=" keeps the value stable across recipe lines).
-RUN_ID := $(or $(RUN_ID),pncp-$(shell date -u +%Y%m%dT%H%M%SZ)-$(shell od -An -N3 -tx1 /dev/urandom | tr -d ' \n'))
+STAMP := $(shell date -u +%Y%m%dT%H%M%SZ)-$(shell od -An -N3 -tx1 /dev/urandom | tr -d ' \n')
+RUN_ID := $(or $(RUN_ID),pncp-$(STAMP))
+COMPRAS_RUN_ID := $(or $(COMPRAS_RUN_ID),comprasgov-$(STAMP))
+SILVER_RUN_ID := $(or $(SILVER_RUN_ID),silver-$(STAMP))
 # Live smoke: one day (yesterday in Brasília), one modalidade, a handful of procurements.
 SMOKE_DATE ?= $(shell TZ=America/Sao_Paulo date -d yesterday +%F)
 SMOKE_MODALIDADE ?= 8
 SMOKE_LIMIT ?= 3
 SMOKE_MAX_REQUESTS ?= 150
+# Compras.gov.br serves publications with a delay (observed ~8 days on 2026-09-22).
+SMOKE_COMPRAS_DATE ?= $(shell TZ=America/Sao_Paulo date -d '10 days ago' +%F)
+SMOKE_COMPRAS_MODALIDADE ?= 6
+SMOKE_COMPRAS_LEGACY_DATE ?= 2023-12-04
+KIND ?= material
 
 .PHONY: help bootstrap env lint format test web-build build serve stop ps logs smoke db-check \
-	ingest-pncp pipeline-sample source-smoke-pncp
+	ingest-pncp pipeline-sample source-smoke-pncp ingest-compras ingest-compras-catalog \
+	silver silver-quality source-smoke-compras spark-check
 
 help: ## List available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -80,8 +89,29 @@ ingest-pncp: ## Incremental PNCP run: Raw, Bronze, checks (FROM=YYYY-MM-DD boots
 	$(PROCINTEL) bronze pncp --run-id $(RUN_ID); \
 	$(PROCINTEL) quality check --run-id $(RUN_ID)
 
-pipeline-sample: ## Offline, deterministic PNCP pipeline from fixtures (Raw, Bronze, checks)
+pipeline-sample: ## Offline, deterministic pipeline: PNCP + Compras.gov.br -> Bronze -> Spark Silver
 	$(PROCINTEL) pipeline sample
+
+ingest-compras: ## Incremental Compras.gov.br Lei 14.133 run: Raw, Bronze, checks (FROM= bootstraps)
+	@out="$$($(PROCINTEL) ingest compras --incremental $(if $(FROM),--from $(FROM)) --run-id $(COMPRAS_RUN_ID))"; \
+	echo "$$out"; \
+	if grep -q '"status": "up_to_date"' <<<"$$out"; then exit 0; fi; \
+	$(PROCINTEL) bronze compras --run-id $(COMPRAS_RUN_ID); \
+	$(PROCINTEL) quality check --source comprasgov --run-id $(COMPRAS_RUN_ID)
+
+ingest-compras-catalog: ## Full CATMAT (KIND=material) or CATSER (KIND=service) snapshot: Raw, Bronze, checks
+	$(PROCINTEL) ingest compras-catalog --kind $(KIND) --run-id catalog-$(KIND)-$(STAMP)
+	$(PROCINTEL) bronze compras --run-id catalog-$(KIND)-$(STAMP)
+	$(PROCINTEL) quality check --source comprasgov --run-id catalog-$(KIND)-$(STAMP)
+
+silver: ## Build a Silver run from every eligible Bronze run (promoted only if all gates pass)
+	uv run --locked python spark/jobs/silver_build.py --all-eligible --run-id $(SILVER_RUN_ID)
+
+silver-quality: ## Show the gates of a Silver run (SILVER_RUN_ID=...)
+	uv run --locked python spark/jobs/silver_quality.py --run-id $(SILVER_RUN_ID)
+
+spark-check: ## Start local Spark once (local[2], no UI) and report Spark/Java/Python versions
+	$(PROCINTEL) silver spark-check
 
 source-smoke-pncp: ## Tiny live PNCP check; never moves the watermark; not part of CI
 	$(PROCINTEL) ingest pncp --from $(SMOKE_DATE) --to $(SMOKE_DATE) \
@@ -89,3 +119,18 @@ source-smoke-pncp: ## Tiny live PNCP check; never moves the watermark; not part 
 		--max-requests $(SMOKE_MAX_REQUESTS) --run-id smoke-$(RUN_ID)
 	$(PROCINTEL) bronze pncp --run-id smoke-$(RUN_ID)
 	$(PROCINTEL) quality check --run-id smoke-$(RUN_ID)
+
+source-smoke-compras: ## Tiny live Compras.gov.br check (Lei 14.133, legacy, 1 catalogue page); not CI
+	COMPRASGOV_PAGE_SIZE=10 $(PROCINTEL) ingest compras --from $(SMOKE_COMPRAS_DATE) \
+		--to $(SMOKE_COMPRAS_DATE) --modalidade $(SMOKE_COMPRAS_MODALIDADE) --limit $(SMOKE_LIMIT) \
+		--max-requests 20 --run-id smoke-modern-$(STAMP)
+	$(PROCINTEL) bronze compras --run-id smoke-modern-$(STAMP)
+	$(PROCINTEL) quality check --source comprasgov --run-id smoke-modern-$(STAMP)
+	COMPRASGOV_PAGE_SIZE=10 $(PROCINTEL) ingest compras-legacy --from $(SMOKE_COMPRAS_LEGACY_DATE) \
+		--to $(SMOKE_COMPRAS_LEGACY_DATE) --limit 2 --max-requests 10 --run-id smoke-legacy-$(STAMP)
+	$(PROCINTEL) bronze compras --run-id smoke-legacy-$(STAMP)
+	$(PROCINTEL) quality check --source comprasgov --run-id smoke-legacy-$(STAMP)
+	COMPRASGOV_CATALOG_PAGE_SIZE=10 $(PROCINTEL) ingest compras-catalog --kind service \
+		--max-pages 1 --max-requests 3 --run-id smoke-catalog-$(STAMP)
+	$(PROCINTEL) bronze compras --run-id smoke-catalog-$(STAMP)
+	$(PROCINTEL) quality check --source comprasgov --run-id smoke-catalog-$(STAMP)

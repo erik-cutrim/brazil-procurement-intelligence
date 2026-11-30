@@ -16,7 +16,7 @@ jobs:
   backend:
     name: Backend (Python)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,6 +25,11 @@ jobs:
         with:
           version: "0.12.17"
           enable-cache: true
+      # Spark 4.0.4 runs on Java 17/21 (local, batch; no cluster). Same major as the VPS.
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Sync locked environment
         run: uv sync --locked
       - name: Ruff lint
@@ -33,14 +38,30 @@ jobs:
         run: uv run --locked ruff format --check .
       - name: Type check (mypy)
         run: uv run --locked mypy
-      - name: Tests (unit + contract, offline)
+      - name: Local Spark check (local[2], no UI, versions)
+        run: make spark-check
+      - name: Tests (unit, contract, Silver on local Spark; offline)
         run: uv run --locked pytest
-      - name: Stage 2 sample pipeline (fixtures, offline)
+      - name: Sample pipeline (PNCP + Compras.gov.br fixtures -> Bronze -> Spark Silver)
         run: make pipeline-sample
-      - name: Validate sample Parquet (checksums, ZSTD, schema, counts, provenance)
+      - name: Validate sample Bronze runs (checksums, ZSTD, schema, counts, provenance)
         env:
           DATA_ROOT: data/sample
-        run: uv run --locked procintel quality check --run-id sample
+        run: |
+          uv run --locked procintel quality check --run-id sample
+          for run in sample-modern sample-legacy sample-catalog-material sample-catalog-service \
+            sample-csv-contratacoes sample-csv-itens sample-csv-resultados; do
+            uv run --locked procintel quality check --source comprasgov --run-id "$run"
+          done
+      - name: Silver quality gate (sample)
+        env:
+          DATA_ROOT: data/sample
+        run: uv run --locked procintel silver quality --run-id sample
+      - name: No JVM left behind (the py4j JVM ends with its Python process)
+        run: |
+          for _ in $(seq 1 15); do pgrep -x java >/dev/null || exit 0; sleep 1; done
+          pgrep -a java
+          exit 1
 
   frontend:
     name: Frontend (Next.js)

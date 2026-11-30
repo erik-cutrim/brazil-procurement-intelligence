@@ -1,0 +1,34 @@
+{
+  "resultado": [
+    {
+      "id_compra": "99003005000012023",
+      "identificador": "99003005120231",
+      "numero_processo": "PROC-LEG-SINT-1",
+      "uasg": 990030,
+      "modalidade": 5,
+      "nome_modalidade": "PREGÃO",
+      "numero_aviso": 12023,
+      "situacao_aviso": "Publicado",
+      "tipo_pregao": "eletronico",
+      "tipo_recurso": "Nacional",
+      "nome_responsavel": "SERVIDOR SINTETICO",
+      "funcao_responsavel": "Pregoeiro",
+      "numero_itens": 2,
+      "valor_estimado_total": 3000,
+      "valor_homologado_total": 2500,
+      "informacoes_gerais": null,
+      "objeto": "Pregão Eletrônico sintético legado (Lei 8.666) para testes",
+      "endereco_entrega_edital": "Endereço sintético",
+      "codigo_municipio_uasg": 97012,
+      "data_abertura_proposta": "2023-12-18",
+      "data_entrega_edital": "2023-12-04",
+      "data_entrega_proposta": "2023-12-04",
+      "data_publicacao": "2023-12-04",
+      "dt_alteracao": "2023-12-20T10:00:00",
+      "pertence14133": false
+    }
+  ],
+  "totalRegistros": 1,
+  "totalPaginas": 1,
+  "paginasRestantes": 0
+}

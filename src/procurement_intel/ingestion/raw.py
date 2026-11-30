@@ -12,21 +12,27 @@ the commit marker, so an interrupted write never leaves a half-registered artifa
 Responses the caller does not accept (e.g. an unexpected 4xx) are kept as evidence under
 ``raw/source=<s>/run_id=<run>/errors/endpoint=<family>/<fingerprint>.<n>.*``; they are
 append-only and never reused, so resuming the run asks the source again.
+
+Imported official files (e.g. Compras.gov.br CSV) are copied, not referenced, under
+``raw/source=<s>/run_id=<run>/file=<dataset>/<filename>`` with a ``.meta.json`` sidecar
+(SHA-256, size, declared origin URL, import time), written last as the commit marker.
 """
 
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
 from procurement_intel.ingestion.files import (
+    atomic_copy_file,
     atomic_write_bytes,
     atomic_write_json,
     canonical_hash,
+    sha256_file,
     sha256_hex,
 )
 from procurement_intel.ingestion.http import HttpClient, HttpResponse
@@ -87,6 +93,34 @@ class RawArtifact(BaseModel):
     sha256: str
     size_bytes: int
     body_path: str  # relative to DATA_ROOT
+
+
+class RawFileArtifact(BaseModel):
+    """An official file imported as-is (access method ``csv``)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    format_version: Literal[1] = 1
+    source: str
+    run_id: str
+    dataset: str
+    filename: str
+    original_path: str  # as given on the command line
+    source_url: str | None  # declared official origin, if any (not downloaded by us)
+    access_method: Literal["csv"] = "csv"
+    imported_at: datetime
+    sha256: str
+    size_bytes: int
+    body_path: str  # relative to DATA_ROOT
+
+    @property
+    def request_fingerprint(self) -> str:
+        """Stable identity of the imported file within the run (for ``raw_digest``)."""
+        return canonical_hash({"dataset": self.dataset, "file": self.filename})
+
+    @property
+    def endpoint_family(self) -> str:
+        return f"csv:{self.dataset}"
 
 
 class RawStore:
@@ -150,6 +184,39 @@ class RawStore:
         atomic_write_json(directory / f"{stem}.meta.json", artifact.model_dump(mode="json"))
         return artifact
 
+    def save_file(
+        self, dataset: str, source: Path, *, source_url: str | None, imported_at: datetime
+    ) -> RawFileArtifact:
+        """Copy an official file into the run (once: a stored copy is kept as the evidence)."""
+        directory = self.run_dir / f"file={dataset}"
+        meta_path = directory / f"{source.name}.meta.json"
+        if meta_path.exists():
+            return RawFileArtifact.model_validate_json(meta_path.read_bytes())
+        body = directory / source.name
+        digest, size = atomic_copy_file(source, body)
+        artifact = RawFileArtifact(
+            source=self.source,
+            run_id=self.run_id,
+            dataset=dataset,
+            filename=source.name,
+            original_path=str(source),
+            source_url=source_url,
+            imported_at=imported_at,
+            sha256=digest,
+            size_bytes=size,
+            body_path=body.relative_to(self.data_root).as_posix(),
+        )
+        atomic_write_json(meta_path, artifact.model_dump(mode="json"))
+        return artifact
+
+    def file_artifacts(self) -> list[RawFileArtifact]:
+        metas = sorted(self.run_dir.glob("file=*/*.meta.json"))
+        return [RawFileArtifact.model_validate_json(path.read_bytes()) for path in metas]
+
+    def verify_file(self, artifact: RawFileArtifact) -> None:
+        if sha256_file(self.data_root / artifact.body_path) != artifact.sha256:
+            raise RawIntegrityError(f"checksum mismatch for {artifact.body_path}")
+
     def artifacts(self) -> list[RawArtifact]:
         """All committed (accepted) artifacts of the run, in deterministic order."""
         metas = sorted(self.run_dir.glob("endpoint=*/*.meta.json"))
@@ -161,7 +228,15 @@ class RawStore:
         return [RawArtifact.model_validate_json(path.read_bytes()) for path in metas]
 
 
-def raw_digest(artifacts: list[RawArtifact]) -> str:
+class _Digestible(Protocol):
+    @property
+    def request_fingerprint(self) -> str: ...
+
+    @property
+    def sha256(self) -> str: ...
+
+
+def raw_digest(artifacts: Sequence[_Digestible]) -> str:
     """One checksum over the whole Raw set of a run (fingerprint + body checksum pairs)."""
     return canonical_hash(sorted([a.request_fingerprint, a.sha256] for a in artifacts))
 
