@@ -33,7 +33,9 @@ check() {
 }
 
 echo "Smoke testing ${gateway}"
-check "/" 200 "Brazil Procurement Intelligence"
+# The web pages work with or without published data (without it they say so).
+check "/" 200 "Compras públicas"
+check "/metodologia" 200 "Como os dados chegam aqui"
 check "/api/v1/health/live" 200 '"status":"alive"'
 check "/api/v1/health/ready" 200 '"status":"ready"'
 check "/api/v1/meta/version" 200 '"name":"brazil-procurement-intelligence-api"'
