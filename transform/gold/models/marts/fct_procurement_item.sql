@@ -5,6 +5,8 @@ select
     i.item_type,
     i.catalog_code,
     cat.description as catalog_description,
+    cat.pdm_name as catalog_pdm_name,
+    cat.class_name as catalog_class_name,
     i.description_raw as description,
     i.quantity,
     i.unit_raw,

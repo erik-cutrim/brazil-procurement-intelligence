@@ -24,6 +24,11 @@ gold = [
     "dbt-duckdb==1.11.1",
     "duckdb==1.5.6",
 ]
+# Local text embeddings (ONNX on CPU) for semantic search: batch indexing and API queries.
+search = [
+    "fastembed>=0.9.1",
+    "numpy>=2.1",
+]
 # Publication of a Gold run into the PostgreSQL serving schema (batch, from the host).
 serving = [
     "alembic>=1.20.1",
@@ -55,7 +60,7 @@ procurement-intel-api = { workspace = true }
 [dependency-groups]
 dev = [
     # Workspace members installed for local development, tests and type checking.
-    "procurement-intel[ingestion,silver,gold,serving]",
+    "procurement-intel[ingestion,silver,gold,serving,search]",
     "procurement-intel-api",
     "mypy>=2.3.1",
     "pytest>=9.1.1",
@@ -97,6 +102,11 @@ mypy_path = ["src", "tests", "apps/api"]
 [[tool.mypy.overrides]]
 # pyarrow ships no type information (no py.typed); its API is treated as Any.
 module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# fastembed ships partial type information only.
+module = ["fastembed", "fastembed.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

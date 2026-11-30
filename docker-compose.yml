@@ -48,6 +48,10 @@ services:
       DATABASE_NAME: ${POSTGRES_DB:-procurement_intel}
       DATABASE_USER: ${POSTGRES_USER:-procurement_intel}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (run make env)}
+      # ONNX embedding model of the current publication, downloaded once into the volume.
+      EMBEDDING_MODELS_DIR: /models
+      HF_HOME: /models/huggingface
+      HF_HUB_DISABLE_TELEMETRY: "1"
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,6 +59,8 @@ services:
       - edge
       - data
     read_only: true
+    volumes:
+      - models:/models
     tmpfs:
       - /tmp
     cap_drop:
@@ -80,6 +86,9 @@ services:
       dockerfile: ../../infra/docker/web.Dockerfile
     image: brazil-procurement-intelligence-web:local
     restart: unless-stopped
+    environment:
+      # Pages are rendered on the server, which calls the API on the internal network.
+      API_INTERNAL_URL: http://api:8000
     networks:
       - edge
     read_only: true
@@ -145,3 +154,4 @@ networks:
 
 volumes:
   postgres_data: {}
+  models: {}

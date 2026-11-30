@@ -26,7 +26,13 @@ Silver (local Spark, batch):
 Gold (dbt on DuckDB, batch) and serving (PostgreSQL):
     procintel gold build   --silver-run ID [--run-id ID]
     procintel db migrate                               ops schema and search setup (Alembic)
-    procintel publish      --gold-run ID               atomic swap of the serving schema
+    procintel publish      --gold-run ID [--embedding-model KEY] [--vector-index exact|hnsw]
+        Atomic swap of the serving schema (with the run's embeddings for that model).
+
+Search (local embeddings, Stage 6):
+    procintel embed        --gold-run ID --model KEY   embed search documents (cached by text)
+    procintel eval search  --gold-run ID --model KEY ... [--limit N]
+        Catalogue-labelled retrieval benchmark on the published run (lexical, dense, hybrid).
 
 End to end, offline:
     procintel pipeline sample [--data-root DIR]
@@ -238,6 +244,23 @@ def _parser() -> argparse.ArgumentParser:
 
     publish = commands.add_parser("publish", help="publish a Gold run into PostgreSQL")
     publish.add_argument("--gold-run", required=True)
+    publish.add_argument("--embedding-model", help="also publish the run's embeddings (model key)")
+    publish.add_argument("--vector-index", choices=["exact", "hnsw"], default="exact")
+
+    embed = commands.add_parser("embed", help="embed a Gold run's search documents (local CPU)")
+    embed.add_argument("--gold-run", required=True)
+    embed.add_argument("--model", required=True, help="embedding model key (see search/models.py)")
+
+    evaluation = commands.add_parser("eval", help="evaluations")
+    evaluation_commands = evaluation.add_subparsers(dest="action", required=True)
+    eval_search = evaluation_commands.add_parser(
+        "search", help="catalogue-labelled retrieval benchmark on the published run"
+    )
+    eval_search.add_argument("--gold-run", required=True)
+    eval_search.add_argument(
+        "--model", dest="models", action="append", default=[], help="model key (repeatable)"
+    )
+    eval_search.add_argument("--limit", type=_positive, default=200, help="queries (max)")
 
     pipeline = commands.add_parser("pipeline", help="end-to-end pipelines")
     pipeline_commands = pipeline.add_subparsers(dest="name", required=True)
@@ -688,13 +711,69 @@ def _db_migrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _models_dir(data_root: Path) -> Path:
+    import os
+
+    return Path(os.environ.get("EMBEDDING_MODELS_DIR", data_root / "models"))
+
+
+def _embed(args: argparse.Namespace) -> int:
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.search.embedder import Embedder
+    from procurement_intel.search.index import build_embeddings
+    from procurement_intel.search.models import get_model
+
+    data_root = IngestionSettings().data_root
+    encoder = Embedder(get_model(args.model), _models_dir(data_root))
+    manifest = build_embeddings(data_root, args.gold_run, encoder)
+    _emit(manifest.model_dump(mode="json"))
+    return 0
+
+
+def _eval_search(args: argparse.Namespace) -> int:
+    import psycopg
+
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.files import atomic_write_json
+    from procurement_intel.search.embedder import Embedder
+    from procurement_intel.search.evaluate import evaluate
+    from procurement_intel.search.models import get_model
+    from procurement_intel.serving.config import ServingSettings
+
+    data_root = IngestionSettings().data_root
+    encoders = [Embedder(get_model(key), _models_dir(data_root)) for key in args.models]
+    with psycopg.connect(**ServingSettings().conninfo()) as conn:  # type: ignore[arg-type]
+        report = evaluate(data_root, args.gold_run, conn, encoders, limit=args.limit)
+    atomic_write_json(data_root / "quality" / "search" / f"eval-{args.gold_run}.json", report)
+    _emit(report)
+    return 0
+
+
 def _publish(args: argparse.Namespace) -> int:
     from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.search.index import load_embedding_manifest
+    from procurement_intel.search.models import get_model
     from procurement_intel.serving.config import ServingSettings
     from procurement_intel.serving.publish import PublicationError, publish
 
+    data_root = IngestionSettings().data_root
+    embeddings, dim = None, None
+    if args.embedding_model:
+        model = get_model(args.embedding_model)
+        manifest = load_embedding_manifest(data_root, model, args.gold_run)
+        if manifest is None:
+            raise ValueError(f"no {model.key} embeddings for Gold run {args.gold_run}")
+        embeddings, dim = data_root / manifest.path, manifest.dim
     try:
-        result = publish(IngestionSettings().data_root, args.gold_run, ServingSettings())
+        result = publish(
+            data_root,
+            args.gold_run,
+            ServingSettings(),
+            embeddings=embeddings,
+            embedding_model=args.embedding_model,
+            embedding_dim=dim,
+            vector_index=args.vector_index,
+        )
     except PublicationError as exc:
         _emit({"published": False, "gold_run_id": args.gold_run, "error": str(exc)})
         return 1
@@ -788,6 +867,8 @@ HANDLERS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("gold", "build"): _gold_build,
     ("db", "migrate"): _db_migrate,
     ("publish", "publish"): _publish,
+    ("embed", "embed"): _embed,
+    ("eval", "search"): _eval_search,
     ("pipeline", "sample"): _pipeline_sample,
 }
 SUBCOMMAND = {
@@ -800,6 +881,8 @@ SUBCOMMAND = {
     "gold": "action",
     "db": "action",
     "publish": "command",
+    "embed": "command",
+    "eval": "action",
 }
 
 

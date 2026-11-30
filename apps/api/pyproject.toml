@@ -5,8 +5,9 @@ description = "HTTP API for Brazil Procurement Intelligence."
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "fastapi==0.141.1",
-    "procurement-intel",
+    "procurement-intel[search]",
     "psycopg[binary]>=3.3.5",
+    "psycopg-pool>=3.2.6",
     "pydantic-settings>=2.15.0",
     "uvicorn>=0.53.0",
 ]
