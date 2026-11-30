@@ -111,6 +111,40 @@ services:
       start_interval: 1s
     logging: *logging
 
+  # Batch pipeline, run on demand only (profile "batch"; see docs/deploy.md):
+  #   docker compose --profile batch run --rm pipeline refresh
+  pipeline:
+    profiles: ["batch"]
+    build:
+      context: .
+      dockerfile: infra/docker/pipeline.Dockerfile
+    image: brazil-procurement-intelligence-pipeline:local
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: ${POSTGRES_DB:-procurement_intel}
+      DATABASE_USER: ${POSTGRES_USER:-procurement_intel}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (run make env)}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # edge: outbound access to the public sources; data: the database.
+    networks:
+      - edge
+      - data
+    volumes:
+      # A named volume by default (owned by the image's app user); DATA_DIR can point at a
+      # host directory instead (it must then be writable by uid 10001).
+      - ${DATA_DIR:-pipeline_data}:/data
+      - models:/models
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
   caddy:
     image: caddy:2.11.4-alpine@sha256:de23def33b17fb5d1290b0f6c2add1d70780e52341896c00a4c8a2a2fe9d355e
     restart: unless-stopped
@@ -155,3 +189,4 @@ networks:
 volumes:
   postgres_data: {}
   models: {}
+  pipeline_data: {}

@@ -34,6 +34,9 @@ Search (local embeddings, Stage 6):
     procintel eval search  --gold-run ID --model KEY ... [--limit N]
         Catalogue-labelled retrieval benchmark on the published run (lexical, dense, hybrid).
 
+Daily batch (sources -> publication; one at a time per DATA_ROOT):
+    procintel refresh [--bootstrap-from D] [--embedding-model KEY|none] [--vector-index exact|hnsw]
+
 End to end, offline:
     procintel pipeline sample [--data-root DIR]
 
@@ -261,6 +264,26 @@ def _parser() -> argparse.ArgumentParser:
         "--model", dest="models", action="append", default=[], help="model key (repeatable)"
     )
     eval_search.add_argument("--limit", type=_positive, default=200, help="queries (max)")
+
+    refresh = commands.add_parser(
+        "refresh", help="daily batch: ingest, Bronze, CNPJ scan, Silver, Gold, embed, publish"
+    )
+    refresh.add_argument(
+        "--bootstrap-from",
+        type=_date,
+        help="first publication day for a source without a watermark (default: 7 days ago)",
+    )
+    refresh.add_argument(
+        "--embedding-model", default="e5-small", help="model key, or 'none' (lexical only)"
+    )
+    refresh.add_argument("--vector-index", choices=["exact", "hnsw"], default="exact")
+    refresh.add_argument(
+        "--source",
+        dest="sources",
+        action="append",
+        choices=["pncp", "comprasgov"],
+        help="procurement sources to ingest (repeatable; default: both)",
+    )
 
     pipeline = commands.add_parser("pipeline", help="end-to-end pipelines")
     pipeline_commands = pipeline.add_subparsers(dest="name", required=True)
@@ -789,6 +812,24 @@ def _publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def _refresh(args: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from procurement_intel.ingestion.config import IngestionSettings
+    from procurement_intel.ingestion.pncp.pipeline import source_today
+    from procurement_intel.refresh import RefreshOptions, run_refresh
+
+    options = RefreshOptions(
+        bootstrap_from=args.bootstrap_from or source_today() - timedelta(days=7),
+        embedding_model=None if args.embedding_model == "none" else args.embedding_model,
+        vector_index=args.vector_index,
+        sources=tuple(args.sources or ("pncp", "comprasgov")),
+    )
+    report = run_refresh(IngestionSettings().data_root, options, main)
+    _emit(report.as_dict())
+    return 0 if report.status == "succeeded" else 1
+
+
 def _pipeline_sample(args: argparse.Namespace) -> int:
     from procurement_intel.sample import run_full_sample
 
@@ -869,6 +910,7 @@ HANDLERS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("publish", "publish"): _publish,
     ("embed", "embed"): _embed,
     ("eval", "search"): _eval_search,
+    ("refresh", "refresh"): _refresh,
     ("pipeline", "sample"): _pipeline_sample,
 }
 SUBCOMMAND = {
@@ -883,6 +925,7 @@ SUBCOMMAND = {
     "publish": "command",
     "embed": "command",
     "eval": "action",
+    "refresh": "command",
 }
 
 

@@ -1,0 +1,10 @@
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!apps/api/pyproject.toml
+!src/**
+!transform/gold/**
+transform/gold/target
+transform/gold/logs
+**/__pycache__

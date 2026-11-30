@@ -34,7 +34,11 @@ from procurement_intel.silver.build import load_manifest as load_silver
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PROJECT = Path(__file__).resolve().parents[3] / "transform" / "gold"
+# The dbt project of this repository; GOLD_PROJECT_DIR points elsewhere (e.g. in the pipeline
+# image, where the package is installed rather than run from the source tree).
+DEFAULT_PROJECT = Path(
+    os.environ.get("GOLD_PROJECT_DIR", Path(__file__).resolve().parents[3] / "transform" / "gold")
+)
 
 
 class GoldOutput(BaseModel):
