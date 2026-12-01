@@ -361,3 +361,38 @@ def test_malformed_envelope_error_does_not_leak_payload(tmp_path: Path) -> None:
     assert marker not in manifest.error_summary.message
     manifest_file = data / "manifests/source=pncp/runs/r1.json"
     assert marker not in manifest_file.read_text()
+
+
+UNREGISTERED_ITEMS = "/api/pncp/v1/orgaos/99000000000101/compras/2026/11/itens"
+
+
+def test_items_of_an_unregistered_procurement_are_counted_not_fatal(tmp_path: Path) -> None:
+    fixtures = copy_fixtures(tmp_path)
+    body = {"status": "404", "message": "Contratação não cadastrada.", "path": "/x/itens"}
+    (fixtures / "itens_unregistered.json").write_text(json.dumps(body, ensure_ascii=False))
+    set_responses(
+        fixtures,
+        UNREGISTERED_ITEMS,
+        {"pagina": "1", "tamanhoPagina": "2"},
+        [{"status": 404, "body": "itens_unregistered.json"}],
+    )
+    manifest, _ = ingest(settings_for(tmp_path / "data"), request_for("r1"), fixtures)
+    # The listing is complete, so the window is covered; the procurement has no children.
+    assert manifest.status is RunStatus.SUCCEEDED
+    assert manifest.discovery.items_unregistered == 1
+    assert manifest.discovery.items_unregistered_keys == ["99000000000101-1-000011/2026"]
+
+
+def test_any_other_items_404_still_fails_the_run(tmp_path: Path) -> None:
+    fixtures = copy_fixtures(tmp_path)
+    body = {"status": "404", "message": "Recurso não encontrado."}
+    (fixtures / "itens_other_404.json").write_text(json.dumps(body, ensure_ascii=False))
+    set_responses(
+        fixtures,
+        UNREGISTERED_ITEMS,
+        {"pagina": "1", "tamanhoPagina": "2"},
+        [{"status": 404, "body": "itens_other_404.json"}],
+    )
+    manifest, _ = ingest(settings_for(tmp_path / "data"), request_for("r1"), fixtures)
+    assert manifest.status is RunStatus.FAILED
+    assert manifest.discovery.items_unregistered == 0

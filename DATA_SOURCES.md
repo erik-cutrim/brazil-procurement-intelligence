@@ -105,6 +105,7 @@ project's defaults (concurrency 2, ≤ 2 requests/s) are its own conservative ch
 | `tamanhoPagina` on `/contratacoes/publicacao` | Manual v1.0: default 50, up to 500. OpenAPI: min 10, max 50 | default **10**; `51` → `400 "Tamanho de página inválido"`; `9` → `400` | always send `tamanhoPagina=50` |
 | Code fields (`situacaoCompraId`, `situacaoCompraItem`, `tipoBeneficio`, `situacaoCompraItemResultadoId`) | OpenAPI: string | integers | accept both, typed `int64` |
 | Contracts of a procurement with none published | OpenAPI: no `404` declared | `404` with the message above | `404` on page 1 = no contracts, counted in the manifest; any other unexpected status (including `404` on a later page) fails the run |
+| Items of a listed procurement (observed 2026-11-30) | — | `api/consulta` lists and serves `44892693000140-1-000300/2026`; `api/pncp` answers its items with `404` `"Contratação não cadastrada."`, persistently | that exact answer on page 1: procurement kept without children, counted (`items_unregistered`) and listed (`items_unregistered_keys`) in the manifest; any other `404` fails the run |
 | Contract DTO | `api/consulta`: no `*ParteEnvolvida`, `TipoContrato{id,nome}` | `api/pncp` (used): `*ParteEnvolvida` and `TipoContratoDTO{…,descricao,statusAtivo}` | contract follows `api/pncp` |
 | Error bodies | — | two shapes (`"status": "400"` vs `400`) | error bodies are kept in Raw, not parsed |
 | Manual site | — | intermittent TCP resets on `pncp.gov.br/manual` | the client retries network errors |
@@ -285,6 +286,7 @@ Front Door headers). The shared client's conservative defaults apply (concurrenc
 | `_Id` endpoints | absent from Manual v2.0 | in OpenAPI; complete sets | used |
 | Listing update filter `dataAualizacaoPncp` | documented | no effect | not used |
 | Modalidade codes | Manual §10.1 list | differ from PNCP ids | Compras codes for discovery; PNCP ids in Silver |
+| Child identity (observed 2026-11-30) | items and results carry the procurement's PNCP control number | 9 items and 1 result in 34,592 carried another procurement's control number | excluded from Silver and reported (ADR 0007 amendment) |
 
 ### Personal data
 

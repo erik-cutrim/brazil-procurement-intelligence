@@ -127,6 +127,20 @@ def _summarize(run_results: dict[str, Any]) -> DbtSummary:
     return summary
 
 
+def normalise_empty_mart(path: Path) -> bool:
+    """dbt-duckdb writes an empty external model as one row of nulls (to keep the column
+    names); rewrite such a file as a real zero-row Parquet with the same schema. Returns
+    whether the file was rewritten."""
+    parquet = pq.ParquetFile(path)
+    if parquet.metadata.num_rows != 1:
+        return False
+    table = parquet.read()
+    if any(column.null_count != 1 for column in table.columns):
+        return False
+    pq.write_table(table.schema.empty_table(), path, compression="zstd")
+    return True
+
+
 def run_dbt(
     project: Path, *, silver_path: Path, output: Path, work: Path
 ) -> tuple[bool, dict[str, Any]]:
@@ -229,6 +243,9 @@ def build_gold_run(
                 message=", ".join(manifest.dbt.failed) or "dbt build did not succeed",
             )
     if staging_dir.exists():
+        for mart in staging_dir.glob("*.parquet"):
+            if normalise_empty_mart(mart):
+                logger.info("gold.empty_mart", extra={"gold_run_id": run_id, "mart": mart.stem})
         location.parent.mkdir(parents=True, exist_ok=True)
         staging_dir.rename(location)
         manifest.location = location.relative_to(data_root).as_posix()

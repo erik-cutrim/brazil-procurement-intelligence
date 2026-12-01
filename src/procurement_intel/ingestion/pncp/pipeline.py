@@ -8,6 +8,7 @@ lifecycle (manifest, checkpoint, watermark) is the shared engine's (``ingestion.
 """
 
 import asyncio
+import json
 import random
 import time
 from dataclasses import dataclass
@@ -86,6 +87,12 @@ OK_OR_EMPTY = frozenset({200, 204})
 # Observed 2026-09-22: "Não há contrato publicado no PNCP para esta contratação." is a 404
 # on the first contracts page (not declared in the OpenAPI); it means "no contracts".
 CONTRACTS_FIRST_PAGE = frozenset({200, 204, 404})
+# Observed 2026-11-30: a procurement served by the consulta listing (and its detail endpoint)
+# whose items the pncp API answers with 404 "Contratação não cadastrada.", persistently. The
+# listing is complete, so the window is covered; the procurement is kept without children
+# and counted (``items_unregistered``). Any other 404 on items still fails the run.
+ITEMS_FIRST_PAGE = frozenset({200, 204, 404})
+UNREGISTERED_PROCUREMENT = "Contratação não cadastrada."
 
 
 @dataclass(frozen=True)
@@ -228,9 +235,14 @@ class _PncpIngestion(ListingIngestion):
         items: list[object] = []
         for page in range(1, MAX_PAGES_PER_LISTING + 1):
             spec = self.endpoints.itens(procurement, page)
-            artifact, body = await self.fetcher.fetch(spec, OK_OR_EMPTY)
+            accepted = ITEMS_FIRST_PAGE if page == 1 else OK_OR_EMPTY
+            artifact, body = await self.fetcher.fetch(spec, accepted)
             if artifact.http_status == 204:
                 break
+            if artifact.http_status == 404 and _says_unregistered(body):
+                self.cp.discovery.items_unregistered += 1
+                self.cp.discovery.items_unregistered_keys.append(key)
+                return
             if artifact.http_status != 200:
                 raise self.child_failure(artifact, key)
             batch = parse_array(self.json(artifact, body), endpoint=ITENS)
@@ -335,3 +347,12 @@ async def run_ingest(
         monotonic=monotonic,
         rng=rng,
     )
+
+
+def _says_unregistered(body: bytes) -> bool:
+    """True only for the exact "procurement not registered" answer of the pncp API."""
+    try:
+        answer = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(answer, dict) and answer.get("message") == UNREGISTERED_PROCUREMENT

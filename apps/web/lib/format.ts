@@ -10,6 +10,9 @@ const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 
 export const formatMoney = (value: number | null | undefined) =>
   value == null ? "—" : money.format(value);
+/** Sources publish 0 for an estimate they do not inform; it is not a price of zero. */
+export const formatEstimate = (value: number | null | undefined) =>
+  value === 0 ? "não informado" : formatMoney(value);
 export const formatMoneyCompact = (value: number | null | undefined) =>
   value == null ? "—" : moneyCompact.format(value);
 export const formatNumber = (value: number | null | undefined) =>

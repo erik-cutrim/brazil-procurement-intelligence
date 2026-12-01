@@ -37,6 +37,21 @@ def build(spark: SparkSession, rows: dict[tuple[str, str], list[dict[str, Any]]]
     return build_silver(bronze_frames(spark, rows))
 
 
+def staged(frames: SilverFrames) -> SilverFrames:
+    """The frames materialized, as the build stages them before the quality gates run.
+
+    ``evaluate`` runs dozens of actions. On the lazy frames each one re-plans the whole Silver
+    lineage, which takes tens of seconds per call and, over the shared test session, exhausts
+    the 1 GB driver heap.
+    """
+    return SilverFrames(
+        entities={name: df.localCheckpoint() for name, df in frames.entities.items()},
+        value_conflicts=frames.value_conflicts.localCheckpoint(),
+        fills=frames.fills.localCheckpoint(),
+        identity_conflicts=frames.identity_conflicts.localCheckpoint(),
+    )
+
+
 def collect(df: DataFrame) -> list[dict[str, Any]]:
     return [row.asDict() for row in df.orderBy("canonical_key").collect()]
 
@@ -131,6 +146,8 @@ def test_item_matches_by_pncp_item_number_and_contradictions_are_identity_confli
     assert merged["estimated_unit_price"] == Decimal("10.0000000000")
     rules = {c["rule"] for c in collect(frames.identity_conflicts)}
     assert rules == {"item_control_differs_from_parent"}
+    # The contradicting item is left out of Silver, not merged under either procurement.
+    assert set(items) == {f"pncp:{CTRL}#item=1"}
 
 
 def test_award_winner_disagreement_is_an_identity_conflict(spark: SparkSession) -> None:
@@ -199,13 +216,15 @@ def test_catalog_codes_link_exactly_and_types_never_collide(spark: SparkSession)
 
 
 def test_gates_catch_orphans_duplicates_and_complete_catalog_gaps(spark: SparkSession) -> None:
-    frames = build(
-        spark,
-        {
-            # An item whose procurement is not among the inputs, referencing a missing code.
-            CG_ITEMS: [compras_item(ID_A, "00001", 1, CTRL, codItemCatalogo=777)],
-            ("comprasgov", "catalog_material_items"): [catalog_row("material", 1)],
-        },
+    frames = staged(
+        build(
+            spark,
+            {
+                # An item whose procurement is not among the inputs, referencing a missing code.
+                CG_ITEMS: [compras_item(ID_A, "00001", 1, CTRL, codItemCatalogo=777)],
+                ("comprasgov", "catalog_material_items"): [catalog_row("material", 1)],
+            },
+        )
     )
     entities = dict(frames.entities)
     entities["procurement"] = entities["procurement"].unionByName(entities["procurement"])
@@ -232,7 +251,7 @@ def test_gates_catch_orphans_duplicates_and_complete_catalog_gaps(spark: SparkSe
 
 
 def test_duplicate_canonical_ids_fail_the_gate(spark: SparkSession) -> None:
-    frames = build(spark, {PNCP: [pncp_procurement(CTRL)]})
+    frames = staged(build(spark, {PNCP: [pncp_procurement(CTRL)]}))
     entities = dict(frames.entities)
     entities["procurement"] = entities["procurement"].unionByName(entities["procurement"])
     gates, metrics = evaluate(
@@ -299,3 +318,32 @@ def test_a_result_contradicting_its_item_is_an_identity_conflict(spark: SparkSes
     )
     rules = {c["rule"] for c in collect(frames.identity_conflicts)}
     assert rules == {"result_control_differs_from_item"}
+    assert collect(frames.entities["award_result"]) == []  # excluded, reported
+
+
+def test_exclusions_pass_the_gate_only_within_tolerance(spark: SparkSession) -> None:
+    item_key = f"{ID_A}00001"
+    wrong = compras_result(item_key, ID_A, 1, 1, "99000000000404", "PJ", OTHER)
+    wrong["numeroControlePNCPCompra"] = OTHER
+    frames = staged(
+        build(
+            spark,
+            {
+                CG: [compras_procurement(ID_A, CTRL)],
+                CG_ITEMS: [compras_item(ID_A, "00001", 1, CTRL)],
+                CG_RESULTS: [wrong],
+            },
+        )
+    )
+    gates, metrics = evaluate(
+        frames.entities,
+        identity_conflicts=frames.identity_conflicts,
+        value_conflicts=frames.value_conflicts,
+        fills=frames.fills,
+        catalog_complete={"material": False, "service": False},
+    )
+    by_name = {g.name: g for g in gates}
+    assert by_name["identity_conflicts"].passed  # nothing contradictory was merged
+    # 1 excluded award out of 1 is far above the tolerance: a systemic problem.
+    assert not by_name["identity_exclusions"].passed
+    assert metrics["identity_exclusions"]["by_rule"] == {"result_control_differs_from_item": 1}

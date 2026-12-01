@@ -10,6 +10,7 @@ import {
   formatCnpj,
   formatDate,
   formatDecimal,
+  formatEstimate,
   formatMoney,
 } from "@/lib/format";
 
@@ -121,7 +122,7 @@ export default async function ProcurementPage({ params }: PageProps<"/contrataco
           <dt>Registro de preços</dt>
           <dd>{p.is_price_registration == null ? "—" : p.is_price_registration ? "Sim" : "Não"}</dd>
           <dt>Valor estimado</dt>
-          <dd>{formatMoney(num(p.estimated_total_value))}</dd>
+          <dd>{formatEstimate(num(p.estimated_total_value))}</dd>
           <dt>Valor homologado</dt>
           <dd>{formatMoney(num(p.awarded_total_value))}</dd>
           <dt>Publicação</dt>
