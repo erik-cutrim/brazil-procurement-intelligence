@@ -4,8 +4,8 @@ Two separate questions.
 
 ## Project code licence
 
-**Pending the owner's decision.** Apache-2.0 has been proposed but not adopted. Until a
-`LICENSE` file is added, no licence is granted and the repository stays private.
+The project code is released under the [MIT licence](LICENSE). It covers the code only: the
+data the pipeline downloads keeps each source's own terms, below.
 
 ## Data licences and terms of use
 

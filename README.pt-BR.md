@@ -195,5 +195,5 @@ preços só são comparados por descrição idêntica.
 
 ## Contribuição e segurança
 
-Veja [CONTRIBUTING.md](CONTRIBUTING.md) e [SECURITY.md](SECURITY.md). Licença do código: pendente
-de decisão do autor.
+Veja [CONTRIBUTING.md](CONTRIBUTING.md) e [SECURITY.md](SECURITY.md). Licença do código:
+[MIT](LICENSE); os dados seguem os termos de cada fonte ([DATA_LICENSES.md](DATA_LICENSES.md)).
