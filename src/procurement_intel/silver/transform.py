@@ -498,6 +498,24 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         F.col("prov.source_key").alias("idCompra"), F.col("canonical_key").alias("_parent_key")
     )
     cg_items_j = cg_items.join(cg_parent, "idCompra", "left")
+    # A Compras item whose own control number contradicts its parent procurement's cannot be
+    # placed with confidence: it is excluded from Silver and reported (ADR 0007, amended).
+    item_contradicts_parent = F.coalesce(
+        F.col("pncp_control_number").isNotNull()
+        & F.col("_parent_key").isNotNull()
+        & (F.col("_parent_key") != F.concat(F.lit("pncp:"), "pncp_control_number")),
+        F.lit(False),
+    )
+    item_identity = cg_items_j.where(item_contradicts_parent).select(
+        F.lit("procurement_item").alias("entity"),
+        F.concat(F.lit("comprasgov:modern:"), "idCompraItem").alias("canonical_key"),
+        F.lit("item_control_differs_from_parent").alias("rule"),
+        F.col("pncp_control_number").alias("detail"),
+    )
+    excluded_items = cg_items_j.where(item_contradicts_parent).select(
+        F.col("idCompraItem").alias("_excluded_item")
+    )
+    cg_items_j = cg_items_j.where(~item_contradicts_parent)
     cg_item_type = item_type(F.col("materialOuServico"))
     cg_items_c = cg_items_j.select(
         F.when(
@@ -560,17 +578,6 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         },
         identity_fields=("procurement_key",),
     )
-    # A Compras item whose own control number contradicts its parent procurement's.
-    item_identity = cg_items_j.where(
-        F.col("pncp_control_number").isNotNull()
-        & F.col("_parent_key").isNotNull()
-        & (F.col("_parent_key") != F.concat(F.lit("pncp:"), "pncp_control_number"))
-    ).select(
-        F.lit("procurement_item").alias("entity"),
-        F.concat(F.lit("comprasgov:modern:"), "idCompraItem").alias("canonical_key"),
-        F.lit("item_control_differs_from_parent").alias("rule"),
-        F.col("pncp_control_number").alias("detail"),
-    )
     procurement_item = (
         items.entity.withColumn("item_id", canonical_id("procurement_item", F.col("canonical_key")))
         .withColumn(
@@ -629,7 +636,55 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         ),
         "idCompraItem",
     )
-    cg_results_j = cg_results.join(cg_item_keys, "idCompraItem", "left")
+    cg_results_j = cg_results.join(cg_item_keys, "idCompraItem", "left").join(
+        excluded_items, F.col("idCompraItem") == F.col("_excluded_item"), "left"
+    )
+    # A Compras result whose own identity (PNCP item number, PNCP control number, idCompra)
+    # contradicts the item it points to through idCompraItem, or whose item was excluded,
+    # is excluded from Silver and reported, like the item rule above.
+    result_key_for_report = F.concat(F.lit("comprasgov:modern:"), "idCompraItem")
+    result_rules = (
+        (
+            "result_item_number_differs_from_item",
+            F.col("numeroItemPncp").isNotNull()
+            & F.col("_item_number").isNotNull()
+            & (F.col("numeroItemPncp") != F.col("_item_number")),
+            F.col("numeroItemPncp"),
+        ),
+        (
+            "result_control_differs_from_item",
+            F.col("pncp_control_number").isNotNull()
+            & F.col("_item_parent_key").isNotNull()
+            & (F.col("_item_parent_key") != F.concat(F.lit("pncp:"), "pncp_control_number")),
+            F.col("pncp_control_number"),
+        ),
+        (
+            "result_idcompra_differs_from_item",
+            F.col("_item_id_compra").isNotNull() & (F.col("idCompra") != F.col("_item_id_compra")),
+            F.col("idCompra"),
+        ),
+        (
+            "result_item_excluded",
+            F.col("_excluded_item").isNotNull(),
+            F.col("idCompraItem"),
+        ),
+    )
+    result_identity = reduce(
+        DataFrame.unionByName,
+        [
+            cg_results_j.where(F.coalesce(condition, F.lit(False))).select(
+                F.lit("award_result").alias("entity"),
+                result_key_for_report.alias("canonical_key"),
+                F.lit(rule).alias("rule"),
+                detail.cast("string").alias("detail"),
+            )
+            for rule, condition, detail in result_rules
+        ],
+    )
+    result_contradicts = reduce(
+        lambda a, b: a | b, [F.coalesce(c, F.lit(False)) for _, c, _ in result_rules]
+    )
+    cg_results_j = cg_results_j.where(~result_contradicts).drop("_excluded_item")
     cg_type = supplier_type(F.col("tipoPessoa"))
     cg_results_c = cg_results_j.select(
         F.concat(
@@ -649,44 +704,6 @@ def build_silver(bronze: dict[tuple[str, str], DataFrame]) -> SilverFrames:
         F.col("situacaoCompraItemResultadoNome").alias("status"),
         F.col("nomeRazaoSocialFornecedor").alias("_supplier_name"),
         _prov(COMPRASGOV, "modern_results", access).alias("prov"),
-    )
-    # A Compras result whose own identity (PNCP item number, PNCP control number, idCompra)
-    # contradicts the item it points to through idCompraItem.
-    result_key_for_report = F.concat(F.lit("comprasgov:modern:"), "idCompraItem")
-    result_identity = reduce(
-        DataFrame.unionByName,
-        [
-            cg_results_j.where(condition).select(
-                F.lit("award_result").alias("entity"),
-                result_key_for_report.alias("canonical_key"),
-                F.lit(rule).alias("rule"),
-                detail.cast("string").alias("detail"),
-            )
-            for rule, condition, detail in (
-                (
-                    "result_item_number_differs_from_item",
-                    F.col("numeroItemPncp").isNotNull()
-                    & F.col("_item_number").isNotNull()
-                    & (F.col("numeroItemPncp") != F.col("_item_number")),
-                    F.col("numeroItemPncp"),
-                ),
-                (
-                    "result_control_differs_from_item",
-                    F.col("pncp_control_number").isNotNull()
-                    & F.col("_item_parent_key").isNotNull()
-                    & (
-                        F.col("_item_parent_key") != F.concat(F.lit("pncp:"), "pncp_control_number")
-                    ),
-                    F.col("pncp_control_number"),
-                ),
-                (
-                    "result_idcompra_differs_from_item",
-                    F.col("_item_id_compra").isNotNull()
-                    & (F.col("idCompra") != F.col("_item_id_compra")),
-                    F.col("idCompra"),
-                ),
-            )
-        ],
     )
     # Legacy: the item's winner is explicit ("CNPJ Vencedor" / "CPF Vencedor"); the source
     # publishes no awarded price, so none is set.

@@ -39,6 +39,12 @@ when MAD is 0.
 
 The award date is the result date when published, else the procurement's publication date.
 
+## Amounts reported as zero
+
+Sources publish an estimated total of 0 when no estimate is informed (for example a
+confidential budget, `orçamento sigiloso`). The value is kept as published; the interface
+shows it as "não informado", and price comparisons use awarded unit prices only.
+
 ## Known limits
 
 - Registry facts are those of one monthly CNPJ release; a status date is the register's own.

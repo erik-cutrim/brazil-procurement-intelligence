@@ -754,6 +754,8 @@ def _embed(args: argparse.Namespace) -> int:
 
 
 def _eval_search(args: argparse.Namespace) -> int:
+    from functools import partial
+
     import psycopg
 
     from procurement_intel.ingestion.config import IngestionSettings
@@ -764,7 +766,8 @@ def _eval_search(args: argparse.Namespace) -> int:
     from procurement_intel.serving.config import ServingSettings
 
     data_root = IngestionSettings().data_root
-    encoders = [Embedder(get_model(key), _models_dir(data_root)) for key in args.models]
+    models_dir = _models_dir(data_root)
+    encoders = [partial(Embedder, get_model(key), models_dir) for key in args.models]
     with psycopg.connect(**ServingSettings().conninfo()) as conn:  # type: ignore[arg-type]
         report = evaluate(data_root, args.gold_run, conn, encoders, limit=args.limit)
     atomic_write_json(data_root / "quality" / "search" / f"eval-{args.gold_run}.json", report)

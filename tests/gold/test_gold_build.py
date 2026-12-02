@@ -97,3 +97,21 @@ def test_relative_data_root_still_records_dbt_results(
     assert manifest.status is RunStatus.SUCCEEDED
     assert manifest.dbt.models >= len(MARTS)
     assert (sample_root / "quality" / "gold" / "run_id=gold-relative" / "run_results.json").exists()
+
+
+def test_an_empty_mart_is_a_zero_row_parquet(tmp_path: Path) -> None:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from procurement_intel.gold.build import normalise_empty_mart
+
+    schema = pa.schema([("contract_id", pa.string()), ("global_value", pa.decimal128(38, 10))])
+    marker = tmp_path / "fct_contract.parquet"  # what dbt-duckdb writes for an empty model
+    pq.write_table(pa.table({"contract_id": [None], "global_value": [None]}, schema=schema), marker)
+    assert normalise_empty_mart(marker)
+    rewritten = pq.read_table(marker)
+    assert rewritten.num_rows == 0
+    assert rewritten.schema == schema
+    real = tmp_path / "real.parquet"
+    pq.write_table(pa.table({"contract_id": ["k"], "global_value": [None]}, schema=schema), real)
+    assert not normalise_empty_mart(real)

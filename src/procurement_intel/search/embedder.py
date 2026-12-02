@@ -1,5 +1,6 @@
 """Text embeddings on CPU (fastembed / ONNX Runtime), L2-normalised so cosine = dot product."""
 
+import os
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Protocol
@@ -37,7 +38,9 @@ class Embedder:
             _register(model)
         self.model = model
         self._encoder = TextEmbedding(
-            model_name=model.name, cache_dir=str(cache_dir), threads=threads
+            model_name=model.name,
+            cache_dir=str(cache_dir),
+            threads=threads if threads is not None else _default_threads(),
         )
 
     def _embed(self, texts: Iterable[str], batch_size: int) -> Matrix:
@@ -46,12 +49,22 @@ class Embedder:
             return np.zeros((0, self.model.dim), dtype=np.float32)
         return normalise(np.vstack(rows).astype(np.float32))
 
-    def embed_documents(self, texts: Sequence[str], batch_size: int = 32) -> Matrix:
+    # Small batches bound ONNX Runtime's activation memory (512-token documents); throughput
+    # on CPU barely changes above 8.
+    def embed_documents(self, texts: Sequence[str], batch_size: int = 8) -> Matrix:
         return self._embed((self.model.document_prefix + t for t in texts), batch_size)
 
     def embed_query(self, text: str) -> Matrix:
         vector: Matrix = self._embed([self.model.query_prefix + text], 1)[0]
         return vector
+
+
+def _default_threads() -> int:
+    """EMBEDDING_THREADS, else half the CPUs (at most 4): leaves room for other processes."""
+    configured = os.environ.get("EMBEDDING_THREADS")
+    if configured:
+        return max(1, int(configured))
+    return max(1, min(4, (os.cpu_count() or 2) // 2))
 
 
 _REGISTERED: set[str] = set()

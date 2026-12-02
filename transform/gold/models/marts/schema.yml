@@ -27,7 +27,8 @@ models:
                 to: ref('dim_buyer')
                 field: buyer_id
       - name: estimated_total_value
-        data_tests: [positive_when_present]
+        # Sources publish 0 when no estimate is informed (e.g. confidential budget).
+        data_tests: [non_negative_when_present]
 
   - name: fct_procurement_item
     columns:

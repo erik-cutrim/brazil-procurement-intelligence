@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { SignalStamp } from "@/components/SignalStamp";
 import type { ProcurementSummary } from "@/lib/api";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatEstimate, formatMoney } from "@/lib/format";
 
 export function ProcurementList({
   items,
@@ -35,7 +35,7 @@ export function ProcurementList({
               </div>
               <div className="stack" style={{ textAlign: "right" }}>
                 <p className="amount">
-                  {formatMoney(value)}
+                  {p.awarded_total_value != null ? formatMoney(value) : formatEstimate(value)}
                   <br />
                   <span className="meta">
                     {p.awarded_total_value != null ? "homologado" : "estimado"}

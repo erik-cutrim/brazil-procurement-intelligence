@@ -96,6 +96,9 @@ class DiscoveryCounters(_Model):
     # attempt that met it; a later resume may still complete the run).
     child_fetch_failures: int = 0
     contracts_404_as_empty: int = 0
+    # Listed procurements whose items the pncp API reports as not registered (kept, counted).
+    items_unregistered: int = 0
+    items_unregistered_keys: list[str] = Field(default_factory=list)
     # Reference data without enrichment (catalogue snapshots).
     records_listed: int = 0
     records_invalid: int = 0

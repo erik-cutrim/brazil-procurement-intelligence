@@ -12,6 +12,7 @@ retrieval is exact cosine search over the cached embeddings; hybrid fuses both w
 exactly like ``query.search``. Metrics: Recall@10, MRR@10 and nDCG@10 (binary relevance).
 """
 
+import gc
 import hashlib
 import math
 import time
@@ -107,7 +108,7 @@ def evaluate(
     data_root: Path,
     gold_run_id: str,
     conn: psycopg.Connection[Any],
-    encoders: Sequence[TextEncoder],
+    encoders: Sequence[Callable[[], TextEncoder]],
     *,
     limit: int = 200,
     progress: Callable[[str], None] | None = None,
@@ -139,7 +140,9 @@ def evaluate(
     for query, ranked in zip(queries, lexical_runs, strict=True):
         lexical.add([doc for doc, _, _ in ranked], query.relevant)
     report["methods"]["lexical"] = {**lexical.summary(), "mean_query_ms": round(lexical_ms, 2)}
-    for encoder in encoders:
+    # One model in memory at a time: each is loaded, evaluated and released before the next.
+    for load_encoder in encoders:
+        encoder = load_encoder()
         model = encoder.model
         if progress:
             progress(f"embedding documents with {model.key}")
@@ -162,4 +165,6 @@ def evaluate(
             "embedding_seconds": manifest.seconds,
         }
         report["methods"][f"hybrid:{model.key}"] = hybrid.summary()
+        del encoder, documents, query_vectors
+        gc.collect()
     return report

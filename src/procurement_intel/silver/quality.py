@@ -10,7 +10,11 @@ Gates (any failure blocks promotion of the Silver run):
 - ``provenance_complete``: every canonical row has provenance rows with every required
   column, and at least as many source systems as its ``source_count``.
 - ``identity_conflicts``: no two records of one source claim the same canonical key, and no
-  child contradicts its parent's or the other source's identity.
+  merged record contradicts the other source's identity.
+- ``identity_exclusions``: a Compras.gov.br child whose own identity contradicts its parent
+  (``EXCLUDED_RULES``) is left out of Silver and reported; the gate fails only when such
+  exclusions exceed ``MAX_EXCLUDED_SHARE`` of an entity (a systemic problem, not a few
+  inconsistent source records).
 - ``catalog_references``: a catalogue code referenced by an item but absent from a catalogue
   snapshot **declared complete** fails; with a partial, sample or absent snapshot it is a
   warning.
@@ -36,6 +40,18 @@ from procurement_intel.silver.schemas import (
     silver_schema,
 )
 from procurement_intel.silver.transform import record_hash
+
+# Child-versus-parent contradictions: the record is excluded from Silver, never merged.
+EXCLUDED_RULES = frozenset(
+    {
+        "item_control_differs_from_parent",
+        "result_item_number_differs_from_item",
+        "result_control_differs_from_item",
+        "result_idcompra_differs_from_item",
+        "result_item_excluded",
+    }
+)
+MAX_EXCLUDED_SHARE = 0.005
 
 EXAMPLES = 20
 
@@ -192,21 +208,51 @@ def evaluate(
     problems += [f"{e}: {n} rows with fewer sources" for e, n in undercounted.items() if n]
     gates.append(Gate("provenance_complete", not problems, "; ".join(problems) or "complete"))
 
-    # --- identity conflicts
-    identity_count = _count(identity_conflicts)
+    # --- identity conflicts (blocking) and identity exclusions (tolerated up to a share)
+    excluded_rules = list(EXCLUDED_RULES)
+    blocking_conflicts = identity_conflicts.where(~F.col("rule").isin(excluded_rules))
+    excluded_conflicts = identity_conflicts.where(F.col("rule").isin(excluded_rules))
+    identity_count = _count(blocking_conflicts)
     metrics["identity_conflicts"] = {
         "count": identity_count,
         "by_rule": {
             r["rule"]: int(r["n"])
-            for r in identity_conflicts.groupBy("rule").agg(F.count("*").alias("n")).collect()
+            for r in blocking_conflicts.groupBy("rule").agg(F.count("*").alias("n")).collect()
         },
-        "examples": _examples(identity_conflicts, ["entity", "canonical_key", "rule", "detail"]),
+        "examples": _examples(blocking_conflicts, ["entity", "canonical_key", "rule", "detail"]),
     }
     gates.append(
         Gate(
             "identity_conflicts",
             identity_count == 0,
             f"{identity_count} identity conflicts" if identity_count else "none",
+        )
+    )
+    excluded_by_entity = {
+        r["entity"]: int(r["n"])
+        for r in excluded_conflicts.groupBy("entity").agg(F.count("*").alias("n")).collect()
+    }
+    shares = {
+        entity: n / max(1, counts.get(entity, 0) + n) for entity, n in excluded_by_entity.items()
+    }
+    metrics["identity_exclusions"] = {
+        "by_entity": excluded_by_entity,
+        "by_rule": {
+            r["rule"]: int(r["n"])
+            for r in excluded_conflicts.groupBy("rule").agg(F.count("*").alias("n")).collect()
+        },
+        "share_by_entity": {e: round(v, 6) for e, v in shares.items()},
+        "max_share": MAX_EXCLUDED_SHARE,
+        "examples": _examples(excluded_conflicts, ["entity", "canonical_key", "rule", "detail"]),
+    }
+    over = {e: v for e, v in shares.items() if v > MAX_EXCLUDED_SHARE}
+    gates.append(
+        Gate(
+            "identity_exclusions",
+            not over,
+            f"above {MAX_EXCLUDED_SHARE:.1%}: {over}"
+            if over
+            else f"{sum(excluded_by_entity.values())} records excluded",
         )
     )
 
