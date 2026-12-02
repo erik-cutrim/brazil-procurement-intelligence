@@ -24,6 +24,20 @@ def spark(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SparkSession]:
         yield session
 
 
+@pytest.fixture(autouse=True)
+def _release_spark_caches() -> Iterator[None]:
+    """Drop cached frames after each test.
+
+    ``build_silver`` caches its intermediate frames for the duration of one build. The suite
+    runs dozens of builds in one shared session; without this, the cached plans pile up until
+    they fill the 1 GB driver heap and the run stalls in garbage collection.
+    """
+    yield
+    active = SparkSession.getActiveSession()
+    if active is not None:
+        active.catalog.clearCache()
+
+
 def run_sample(data_root: Path) -> int:
     return main(
         [
