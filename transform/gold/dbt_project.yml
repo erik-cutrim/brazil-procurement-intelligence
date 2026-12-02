@@ -12,6 +12,7 @@ clean-targets: ["target"]
 # not findings: changing one changes which rows are flagged, never a source fact.
 vars:
   price_min_comparables: 5        # awards in the same comparable group, including this one
+  price_min_unit_price: 0.01      # below one centavo a unit price is a placeholder, not a price
   price_outlier_ratio: 3.0        # unit price / group median
   price_robust_z: 3.5             # 0.6745 * (price - median) / MAD (Iglewicz & Hoaglin)
   new_company_days: 180           # activity start this many days or fewer before the award

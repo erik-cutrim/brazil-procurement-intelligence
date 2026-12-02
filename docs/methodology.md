@@ -20,7 +20,9 @@ An award's unit price is compared only within a **comparable group**:
   upper case).
 
 Prices in different units are never compared and no unit conversion is attempted. Only
-awards with a positive unit price enter a group.
+awards with a unit price of at least `price_min_unit_price` (R$ 0,01) enter a group: sources
+publish symbolic prices such as R$ 0,0001 as placeholders, and a group median built on them
+made ratios of up to 5,000,000,000× in the live run `gold-live-2b`.
 
 For each group (`price_reference`): observations, median, quartiles, min, max and the median
 absolute deviation (MAD). For each award (`award_price_position`): the ratio to the group
