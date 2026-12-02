@@ -1,17 +1,24 @@
 /* Tokens. Paper and ink of a public office: cool recycled paper, blue-black ink, and the
-   violet of the rubber stamp as the single accent (signals only). */
+   violet of the rubber stamp as the single accent (signals only). The dark theme is the same
+   office after hours: blue-black paper under a desk lamp, pale ink, a brighter stamp.
+   With no choice stored, `color-scheme: light dark` follows the operating system; the
+   toggle pins one by setting data-theme on <html>. */
 :root {
-  --paper: #eef0ea;
-  --sheet: #f8f9f5;
-  --ink: #1d2433;
-  --ink-soft: #5a6273;
-  --rule: #c9cdc2;
-  --stamp: #5b3e96;
-  --stamp-wash: #ebe5f5;
-  --high: #a1271f;
-  --medium: #8a5a00;
-  --link: #24427a;
-  --focus: #5b3e96;
+  color-scheme: light dark;
+  --paper: light-dark(#eef0ea, #11151c);
+  --sheet: light-dark(#f8f9f5, #181d26);
+  --band: light-dark(#1d2433, #0a0d12);
+  --band-ink: light-dark(#dfe2da, #b9beb3);
+  --ink: light-dark(#1d2433, #e3e5de);
+  --ink-soft: light-dark(#5a6273, #a0a7b3);
+  --rule: light-dark(#c9cdc2, #2c3340);
+  --bar: light-dark(#2b3447, #b9bfb2);
+  --stamp: light-dark(#5b3e96, #b9a4ee);
+  --stamp-wash: light-dark(#ebe5f5, #251f39);
+  --high: light-dark(#a1271f, #f2877c);
+  --medium: light-dark(#8a5a00, #e0ae4e);
+  --link: light-dark(#24427a, #9db9ef);
+  --focus: light-dark(#5b3e96, #b9a4ee);
 
   --step--1: 0.875rem;
   --step-0: 1rem;
@@ -22,7 +29,14 @@
 
   --measure: 68ch;
   --gutter: clamp(1rem, 4vw, 2.5rem);
+}
+
+:root[data-theme="light"] {
   color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 *,
@@ -66,6 +80,7 @@ a:hover {
 h1,
 h2,
 h3 {
+  text-wrap: balance;
   line-height: 1.15;
   margin: 0;
   font-weight: 650;
@@ -88,6 +103,7 @@ h3 {
 p {
   margin: 0;
   max-width: var(--measure);
+  text-wrap: pretty;
 }
 
 .skip {
@@ -316,6 +332,12 @@ main {
 .record h3 a {
   color: var(--ink);
   text-decoration: none;
+  /* Some objects run to a paragraph; the full text is on the record's page. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 
 .record h3 a:hover {
@@ -459,8 +481,8 @@ th.num {
 }
 
 .bars .bar {
-  height: 0.7rem;
-  background: var(--ink);
+  height: 0.6rem;
+  background: var(--bar);
   min-width: 2px;
 }
 
@@ -480,8 +502,10 @@ th.num {
 }
 
 .note {
-  border-left: 3px solid var(--stamp);
-  padding: 0.6rem 0 0.6rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--stamp) 35%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--stamp-wash) 55%, transparent);
+  padding: 0.75rem 1rem;
   color: var(--ink);
   max-width: var(--measure);
 }
@@ -516,4 +540,245 @@ input[type="checkbox"] {
 
 .records .stack > * + * {
   margin-top: 0.3rem;
+}
+
+/* ---------------------------------------------------------------- browser surfaces */
+::selection {
+  background: color-mix(in srgb, var(--stamp) 28%, transparent);
+  color: var(--ink);
+}
+
+html {
+  caret-color: var(--stamp);
+  scrollbar-color: var(--rule) var(--paper);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------------------------------------------------------------- utility band
+   The thin band above the masthead, as on government portals: display preferences only. */
+.utility {
+  background: var(--band);
+  color: var(--band-ink);
+  font-size: var(--step--1);
+}
+
+.utility .wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+
+.utility :focus-visible {
+  outline-color: var(--band-ink);
+}
+
+/* Theme box: two options, the active one inked like a filled-in form box. */
+.theme-box {
+  display: inline-flex;
+  border: 1px solid color-mix(in srgb, var(--band-ink) 45%, transparent);
+  border-radius: 3px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.theme-option {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--band-ink);
+  cursor: pointer;
+  transition:
+    background-color 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    color 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.theme-option:hover {
+  background: color-mix(in srgb, var(--band-ink) 14%, transparent);
+}
+
+/* The active option is drawn from the theme itself, so it is right before hydration too. */
+:root[data-theme="light"] .theme-option[data-value="light"],
+:root[data-theme="dark"] .theme-option[data-value="dark"] {
+  background: var(--band-ink);
+  color: var(--band);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .theme-option[data-value="light"] {
+    background: var(--band-ink);
+    color: var(--band);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .theme-option[data-value="dark"] {
+    background: var(--band-ink);
+    color: var(--band);
+  }
+}
+
+/* Language switch: Brazil on the left, United States on the right, the knob on the language. */
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  border: 0;
+  padding: 0.25rem 0;
+  background: none;
+  color: var(--band-ink);
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.lang-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  opacity: 0.55;
+  transition: opacity 160ms ease-out;
+}
+
+.lang-side[data-active="true"] {
+  opacity: 1;
+}
+
+.flag {
+  display: block;
+  border-radius: 1.5px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--band-ink) 30%, transparent);
+}
+
+.lang-track {
+  position: relative;
+  width: 2.25rem;
+  height: 1.15rem;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--band-ink) 55%, transparent);
+}
+
+.lang-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.15rem - 6px);
+  height: calc(1.15rem - 6px);
+  border-radius: 2px;
+  background: var(--band-ink);
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.lang-switch[aria-checked="true"] .lang-knob {
+  transform: translateX(calc(2.25rem - 1.15rem));
+}
+
+.lang-switch[aria-busy="true"] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lang-knob,
+  .lang-side,
+  .theme-option {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- search mode
+   Three exclusive modes as one segmented control; the radios stay for keyboard and forms. */
+.modes {
+  display: inline-flex;
+  border: 1px solid var(--ink-soft);
+  border-radius: 3px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.modes label {
+  position: relative;
+  display: block;
+  padding: 0.3rem 0.75rem;
+  border-radius: 2px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.modes input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.modes label:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.modes label:has(input:checked) {
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.modes label:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.modes label:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- home */
+.hero-title {
+  font-size: var(--step-4);
+  font-stretch: 118%;
+  letter-spacing: -0.02em;
+  max-width: 18ch;
+}
+
+.lede {
+  font-size: var(--step-1);
+}
+
+/* ---------------------------------------------------------------- records on narrow screens
+   The stamp and the amount go under the text instead of squeezing it into a narrow column. */
+.record-aside {
+  text-align: right;
+}
+
+@media (max-width: 560px) {
+  .record {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .record-aside {
+    text-align: left;
+  }
+
+  .record > .stamp,
+  .record-aside .stamp {
+    justify-self: start;
+    margin-top: 0.4rem;
+  }
 }

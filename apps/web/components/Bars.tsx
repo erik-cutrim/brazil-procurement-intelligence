@@ -1,12 +1,14 @@
-import { formatNumber } from "@/lib/format";
+import type { Formatter } from "@/lib/format";
 
 /** Horizontal bars with the value written out: readable without the chart. */
 export function Bars({
   rows,
   label,
+  f,
 }: {
   rows: { name: string; value: number }[];
   label: string;
+  f: Formatter;
 }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
@@ -17,7 +19,7 @@ export function Bars({
           <span className="track" aria-hidden="true">
             <span className="bar" style={{ display: "block", width: `${(r.value / max) * 100}%` }} />
           </span>
-          <span className="value">{formatNumber(r.value)}</span>
+          <span className="value">{f.number(r.value)}</span>
         </li>
       ))}
     </ul>
