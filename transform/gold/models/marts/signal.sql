@@ -1,6 +1,6 @@
 -- Statistical signals for human review. A signal is a pattern worth a closer look, computed
 -- from published data with a documented rule; it is not evidence of fraud or wrongdoing.
--- Every row carries its rule, threshold, evidence and a templated explanation (no LLM).
+-- Every row carries its rule, threshold, evidence and a templated explanation.
 with awards as (
     select * from {{ ref('fct_award') }}
 ),

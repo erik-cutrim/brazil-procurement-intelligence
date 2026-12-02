@@ -188,5 +188,5 @@ description only.
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Code licence: pending
-the owner's decision.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Code licence:
+[MIT](LICENSE); the data keeps each source's terms ([DATA_LICENSES.md](DATA_LICENSES.md)).
