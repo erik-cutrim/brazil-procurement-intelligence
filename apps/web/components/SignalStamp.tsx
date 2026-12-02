@@ -1,19 +1,23 @@
-import { SEVERITY_LABELS, SIGNAL_LABELS } from "@/lib/format";
 import type { Severity } from "@/lib/api";
+import type { Formatter } from "@/lib/format";
 
 export function SignalStamp({
   type,
   severity,
+  f,
   land = false,
 }: {
   type: string;
   severity: Severity;
+  f: Formatter;
   land?: boolean;
 }) {
   return (
     <span className={land ? "stamp stamp-land" : "stamp"} data-severity={severity}>
-      {SIGNAL_LABELS[type] ?? type}
-      <small>gravidade {SEVERITY_LABELS[severity]}</small>
+      {f.signal(type)}
+      <small>
+        {f.locale === "en" ? `${f.severity(severity)} severity` : `gravidade ${f.severity(severity)}`}
+      </small>
     </span>
   );
 }
