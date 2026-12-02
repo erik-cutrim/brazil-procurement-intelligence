@@ -84,7 +84,23 @@ by one compose project. More in [docs/architecture/overview.md](docs/architectur
 
 ## Search quality
 
-SEARCH_RESULTS_TABLE
+On 200 catalogue-labelled queries over the 3,244 documents of the live run `gold-live-2b`
+(5.2 relevant procurements per query on average; method and costs in
+[ADR 0010](docs/adr/0010-semantic-search-model-and-index.md)):
+
+| Method | Recall@10 | MRR@10 | nDCG@10 | Queries with no result |
+|---|---|---|---|---|
+| Full text (PostgreSQL) | 0.666 | **0.856** | **0.698** | 12 |
+| Hybrid, e5-small (served) | 0.656 | 0.823 | 0.646 | 0 |
+| Hybrid, embeddinggemma-300m | **0.671** | 0.829 | 0.660 | 0 |
+| Hybrid, e5-base | 0.647 | 0.804 | 0.626 | 0 |
+| Hybrid, MiniLM-L12 | 0.606 | 0.696 | 0.548 | 0 |
+| Semantic only, e5-small | 0.273 | 0.440 | 0.271 | 0 |
+
+Catalogue names often reuse the words buyers write, so full text alone already ranks best at
+the top. Hybrid search trades a little of that precision for never returning an empty page.
+e5-small is served: it is within 0.015 Recall@10 of the best model, encodes a query in 4.8 ms
+instead of 21 ms and embeds the corpus about seven times faster.
 
 ## Run it
 

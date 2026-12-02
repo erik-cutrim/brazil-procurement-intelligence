@@ -90,7 +90,24 @@ Os documentos linkados nesta seção e nas seguintes estão em inglês.
 
 ## Qualidade da busca
 
-SEARCH_RESULTS_TABLE
+Em 200 consultas rotuladas pelo catálogo, sobre os 3.244 documentos da execução real
+`gold-live-2b` (em média 5,2 contratações relevantes por consulta; método e custos na
+[ADR 0010](docs/adr/0010-semantic-search-model-and-index.md)):
+
+| Método | Recall@10 | MRR@10 | nDCG@10 | Consultas sem resultado |
+|---|---|---|---|---|
+| Texto completo (PostgreSQL) | 0,666 | **0,856** | **0,698** | 12 |
+| Híbrida, e5-small (servido) | 0,656 | 0,823 | 0,646 | 0 |
+| Híbrida, embeddinggemma-300m | **0,671** | 0,829 | 0,660 | 0 |
+| Híbrida, e5-base | 0,647 | 0,804 | 0,626 | 0 |
+| Híbrida, MiniLM-L12 | 0,606 | 0,696 | 0,548 | 0 |
+| Só semântica, e5-small | 0,273 | 0,440 | 0,271 | 0 |
+
+Os nomes do catálogo costumam repetir as palavras que os compradores escrevem, então o texto
+completo sozinho já ordena melhor no topo. A busca híbrida abre mão de um pouco dessa precisão
+para nunca devolver uma página vazia. O e5-small é o modelo servido: fica a 0,015 do melhor em
+Recall@10, codifica uma consulta em 4,8 ms em vez de 21 ms e gera os embeddings do corpus cerca
+de sete vezes mais rápido.
 
 ## Como rodar
 
