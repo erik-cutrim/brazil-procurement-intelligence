@@ -8,10 +8,10 @@ rastreável. Todo fato servido pode ser rastreado até o registro oficial de ond
 O projeto lê o Portal Nacional de Contratações Públicas (PNCP), o sistema de compras do governo
 federal (Compras.gov.br) e o cadastro de empresas da Receita Federal (CNPJ). Integra as fontes
 apenas por identificadores oficiais, testa cada camada e serve o resultado por uma API somente
-leitura e uma interface web em português com busca híbrida (palavras-chave + semântica). Os sinais
-para revisão (preços muito acima de compras comparáveis, fornecedores com cadastro irregular,
-empresas abertas pouco antes de vencer) são calculados com regras públicas e documentadas. Eles
-apontam padrões que merecem um segundo olhar, **nunca fraude**.
+leitura e uma interface web em português e inglês com busca híbrida (palavras-chave + semântica).
+Os sinais para revisão (preços muito acima de compras comparáveis, fornecedores com cadastro
+irregular, empresas abertas pouco antes de vencer) são calculados com regras públicas e
+documentadas. Eles apontam padrões que merecem um segundo olhar, **nunca fraude**.
 
 ![Dossiê de uma contratação: campos, itens com posição de preço, sinal para revisão e registros de origem](docs/images/procurement.png)
 
@@ -56,7 +56,7 @@ flowchart LR
   subgraph Servico["Serviço"]
     PG[(PostgreSQL 18 + pgvector)]
     API[FastAPI, somente leitura]
-    WEB[Next.js, pt-BR]
+    WEB[Next.js, pt-BR + en]
     CADDY[Gateway Caddy]
   end
   PNCP --> RAW
@@ -178,7 +178,7 @@ baixados, e endereços, telefones e e-mails do cadastro nunca saem da Raw.
 src/procurement_intel/      ingestão (pncp, comprasgov, cnpj), silver, gold, serving, busca, refresh, CLI
 transform/gold/             projeto dbt: staging, intermediate, marts, testes de dados
 apps/api/                   aplicação FastAPI e seus testes
-apps/web/                   aplicação Next.js (pt-BR)
+apps/web/                   aplicação Next.js (pt-BR e inglês)
 spark/jobs/                 pontos de entrada enxutos dos jobs Spark em batch
 tests/                      unitários, contrato, Silver (Spark), Gold (dbt), serving (PostgreSQL)
 infra/                      Dockerfiles (api, web, pipeline), Caddy, init do PostgreSQL, units systemd
