@@ -8,10 +8,10 @@ dataset. Every fact served can be traced back to the official record it came fro
 The project reads the national procurement portal (PNCP), the federal purchasing system
 (Compras.gov.br) and Receita Federal's company register (CNPJ). It integrates them only
 through official identifiers, tests every layer, and serves the result through a read-only
-API and a Portuguese web interface with hybrid (keyword + semantic) search. Review signals
-(prices far above comparable purchases, suppliers with an irregular register, companies
-opened just before winning) are computed with public, documented rules. They point at
-patterns worth a second look, **never at fraud**.
+API and a web interface in Portuguese and English with hybrid (keyword + semantic) search.
+Review signals (prices far above comparable purchases, suppliers with an irregular register,
+companies opened just before winning) are computed with public, documented rules. They point
+at patterns worth a second look, **never at fraud**.
 
 ![Procurement dossier: fields, items with price position, review signal and source records](docs/images/procurement.png)
 
@@ -53,7 +53,7 @@ flowchart LR
   subgraph Serving
     PG[(PostgreSQL 18 + pgvector)]
     API[FastAPI, read-only]
-    WEB[Next.js, pt-BR]
+    WEB[Next.js, pt-BR + en]
     CADDY[Caddy gateway]
   end
   PNCP --> RAW
@@ -171,7 +171,7 @@ never downloaded, and register addresses, phones and e-mails never leave Raw.
 src/procurement_intel/      ingestion (pncp, comprasgov, cnpj), silver, gold, serving, search, refresh, CLI
 transform/gold/             dbt project: staging, intermediate, marts, data tests
 apps/api/                   FastAPI application and its tests
-apps/web/                   Next.js application (pt-BR)
+apps/web/                   Next.js application (pt-BR and English)
 spark/jobs/                 thin Spark batch entrypoints
 tests/                      unit, contract, Silver (Spark), Gold (dbt), serving (PostgreSQL)
 infra/                      Dockerfiles (api, web, pipeline), Caddy, PostgreSQL init, systemd units
